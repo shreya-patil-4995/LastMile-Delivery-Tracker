@@ -23,6 +23,7 @@ import {
 import { api } from "../../utils/api";
 import StatusBadge from "../StatusBadge";
 import { SelectField, SelectPickerModal } from "../SelectPickerModal";
+import AssignAgentModal from "./AssignAgentModal";
 
 const REASON_OPTIONS = [
   { value: "Customer Not Available", label: "Customer Not Available" },
@@ -34,7 +35,6 @@ const REASON_OPTIONS = [
 
 export default function AdminFailedModule({ theme }) {
   const [failedOrders, setFailedOrders] = useState([]);
-  const [agents, setAgents] = useState([]);
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -42,7 +42,6 @@ export default function AdminFailedModule({ theme }) {
   const [assignAgentOrder, setAssignAgentOrder] = useState(null);
   const [contactOrder, setContactOrder] = useState(null);
 
-  const [selectedAgentId, setSelectedAgentId] = useState("");
   const [rescheduleForm, setRescheduleForm] = useState({
     retryDate: new Date(Date.now() + 86400000).toISOString().split("T")[0],
     reason: "Customer Not Available",
@@ -57,12 +56,8 @@ export default function AdminFailedModule({ theme }) {
   async function loadData() {
     try {
       setLoading(true);
-      const [ordersRes, agentsRes] = await Promise.all([
-        api.getOrders({ status: "FAILED", limit: 100 }),
-        api.getAgents(),
-      ]);
+      const ordersRes = await api.getOrders({ status: "FAILED", limit: 100 });
       if (ordersRes.success) setFailedOrders(ordersRes.data.orders);
-      if (agentsRes.success) setAgents(agentsRes.data);
     } catch (err) {
       console.error(err);
     } finally {
@@ -85,32 +80,6 @@ export default function AdminFailedModule({ theme }) {
       }
     } catch (err) {
       Alert.alert("Error", err.message || "Failed to reschedule delivery.");
-    }
-  };
-
-  const handleAssignAgent = async () => {
-    if (!selectedAgentId || !assignAgentOrder) return;
-    try {
-      const res = await api.assignAgent(assignAgentOrder.id, Number(selectedAgentId));
-      if (res.success) {
-        setAssignAgentOrder(null);
-        loadData();
-      }
-    } catch (err) {
-      Alert.alert("Error", err.message || "Error assigning agent.");
-    }
-  };
-
-  const handleAutoAssign = async () => {
-    if (!assignAgentOrder) return;
-    try {
-      const res = await api.assignAgent(assignAgentOrder.id, "auto");
-      if (res.success) {
-        setAssignAgentOrder(null);
-        loadData();
-      }
-    } catch (err) {
-      Alert.alert("Error", err.message || "Error auto-assigning agent.");
     }
   };
 
@@ -164,20 +133,6 @@ export default function AdminFailedModule({ theme }) {
         options: REASON_OPTIONS,
         selectedValue: rescheduleForm.reason,
         onSelect: (v) => setRescheduleForm({ ...rescheduleForm, reason: v }),
-      };
-    }
-    if (activePicker === "agent") {
-      return {
-        title: "Select Courier Agent",
-        options: agents.map((a) => ({
-          value: String(a.id),
-          label: `${a.firstName} ${a.lastName} (Hub: ${
-            a.agentProfile?.currentZone?.name || "N/A"
-          })${!a.agentProfile?.availability ? " - Busy/Offline" : ""}`,
-          disabled: !a.agentProfile?.availability,
-        })),
-        selectedValue: selectedAgentId,
-        onSelect: setSelectedAgentId,
       };
     }
     return null;
@@ -315,9 +270,6 @@ export default function AdminFailedModule({ theme }) {
                   style={[styles.actionBtn, { backgroundColor: theme.bgCard, borderColor: theme.border }]}
                   onPress={() => {
                     setAssignAgentOrder(order);
-                    setSelectedAgentId(
-                      order.assignedAgentId ? String(order.assignedAgentId) : ""
-                    );
                   }}
                 >
                   <UserCheck size={13} color={theme.textSecondary} />
@@ -442,80 +394,15 @@ export default function AdminFailedModule({ theme }) {
         </View>
       </Modal>
 
-      {/* Reassign Driver Modal */}
-      <Modal
+      {/* Intelligent Reassign Driver Modal */}
+      <AssignAgentModal
         visible={!!assignAgentOrder}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setAssignAgentOrder(null)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View
-            style={[
-              styles.modalCard,
-              { backgroundColor: theme.bgCard, borderColor: theme.border },
-            ]}
-          >
-            <View style={[styles.modalHeader, { borderBottomColor: theme.border }]}>
-              <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>
-                Reassign Driver: {assignAgentOrder?.orderNumber}
-              </Text>
-              <TouchableOpacity onPress={() => setAssignAgentOrder(null)}>
-                <Text style={{ fontSize: 16, color: theme.textMuted }}>✕</Text>
-              </TouchableOpacity>
-            </View>
-
-            <View style={{ padding: 16 }}>
-              <SelectField
-                label="Select Courier Agent"
-                placeholder="-- Choose Driver --"
-                valueLabel={
-                  agents.find((a) => String(a.id) === String(selectedAgentId))
-                    ? `${agents.find((a) => String(a.id) === String(selectedAgentId)).firstName} ${
-                        agents.find((a) => String(a.id) === String(selectedAgentId)).lastName
-                      }`
-                    : ""
-                }
-                onPress={() => setActivePicker("agent")}
-                theme={theme}
-              />
-            </View>
-
-            <View style={[styles.modalFooter, { borderTopColor: theme.border, justifyContent: "space-between" }]}>
-              <TouchableOpacity
-                style={[styles.secondaryBtn, { backgroundColor: theme.primaryLight, borderColor: theme.border }]}
-                onPress={handleAutoAssign}
-              >
-                <Text style={{ color: theme.primary, fontWeight: "700", fontSize: 12 }}>
-                  Auto-Assign
-                </Text>
-              </TouchableOpacity>
-              <View style={{ flexDirection: "row", gap: 8 }}>
-                <TouchableOpacity
-                  style={[styles.secondaryBtn, { backgroundColor: theme.bgApp, borderColor: theme.border }]}
-                  onPress={() => setAssignAgentOrder(null)}
-                >
-                  <Text style={{ color: theme.textSecondary, fontWeight: "600", fontSize: 12 }}>
-                    Cancel
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  disabled={!selectedAgentId}
-                  style={[
-                    styles.primaryBtn,
-                    { backgroundColor: theme.primary, opacity: selectedAgentId ? 1 : 0.5 },
-                  ]}
-                  onPress={handleAssignAgent}
-                >
-                  <Text style={{ color: theme.textActiveItem, fontWeight: "700", fontSize: 12 }}>
-                    Allocate Driver
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          </View>
-        </View>
-      </Modal>
+        order={assignAgentOrder}
+        titlePrefix="Reassign Driver"
+        onClose={() => setAssignAgentOrder(null)}
+        onAssigned={() => loadData()}
+        theme={theme}
+      />
 
       {/* Contact Customer Modal */}
       <Modal

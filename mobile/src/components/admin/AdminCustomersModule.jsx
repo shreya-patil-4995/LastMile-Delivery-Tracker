@@ -96,10 +96,10 @@ export default function AdminCustomersModule({
       codCount > prepaidCount
         ? "COD"
         : prepaidCount > codCount
-        ? "Prepaid"
-        : custOrders.length > 0
-        ? "Prepaid"
-        : "-";
+          ? "Prepaid"
+          : custOrders.length > 0
+            ? "Prepaid"
+            : "-";
 
     return {
       totalOrders: custOrders.length,
@@ -387,15 +387,14 @@ export default function AdminCustomersModule({
                     />
                     <InsightBox
                       label="Delivery Success"
-                      value={`${
-                        selectedCustomer.metrics.totalOrders > 0
-                          ? Math.round(
-                              (selectedCustomer.metrics.deliveredOrders /
-                                selectedCustomer.metrics.totalOrders) *
-                                100
-                            )
-                          : 0
-                      }%`}
+                      value={`${selectedCustomer.metrics.totalOrders > 0
+                        ? Math.round(
+                          (selectedCustomer.metrics.deliveredOrders /
+                            selectedCustomer.metrics.totalOrders) *
+                          100
+                        )
+                        : 0
+                        }%`}
                       color={theme.status.DELIVERED.dot}
                       theme={theme}
                     />
@@ -439,8 +438,7 @@ export default function AdminCustomersModule({
                           <StatusBadge status={o.status} theme={theme} />
                         </View>
                         <Text style={{ fontSize: 11, color: theme.textSecondary }}>
-                          {o.pickupZone?.name || `Zone ${o.pickupZoneId}`} ➔{" "}
-                          {o.dropZone?.name || `Zone ${o.dropZoneId}`}
+                          {o.pickupAddressLine} ➔ {o.dropAddressLine}
                         </Text>
                         <View style={styles.rowBetween}>
                           <Text style={{ fontSize: 11, color: theme.textMuted }}>

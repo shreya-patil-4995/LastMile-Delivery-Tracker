@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from "react";
-import { Sparkles, Sliders, RotateCcw, Play } from "lucide-react";
+import { Sparkles, Sliders, RotateCcw, Play, Camera } from "lucide-react";
 import { api } from "../utils/api";
+import { OBJECT_TYPE_OPTIONS } from "../utils/objectTypes";
+import LiveCameraDimensionScanner from "../components/LiveCameraDimensionScanner";
 
 export default function RatesModule() {
-  const [zones, setZones] = useState([]);
   const [loading, setLoading] = useState(false);
 
   // Editable AI Pricing Policy & Simulator state
@@ -12,7 +13,6 @@ export default function RatesModule() {
     model: "gemini-2.5-flash",
     baseRatePerKg: 10,
     b2bRatePerKg: 8,
-    interZoneBaseFee: 25,
     defaultCodCharge: 50,
     distanceRatePerKm: 6,
     trafficMaxSurgePct: 35,
@@ -25,18 +25,21 @@ export default function RatesModule() {
   });
   const [savingPolicy, setSavingPolicy] = useState(false);
   const [simForm, setSimForm] = useState({
-    pickupZoneId: "",
-    dropZoneId: "",
+    pickupAddress: "Pune Railway Station, Pune",
+    dropAddress: "Bandra West, Mumbai",
     lengthCm: "45",
     widthCm: "35",
     heightCm: "25",
     actualWeight: "8",
     orderType: "B2C",
+    objectType: "Other",
     paymentType: "PREPAID",
   });
   const [simResult, setSimResult] = useState(null);
   const [simulating, setSimulating] = useState(false);
   const [simError, setSimError] = useState("");
+  const [cameraScannerOpen, setCameraScannerOpen] = useState(false);
+  const [cameraVisionInfo, setCameraVisionInfo] = useState(null);
 
   useEffect(() => {
     loadData();
@@ -45,21 +48,7 @@ export default function RatesModule() {
   async function loadData() {
     try {
       setLoading(true);
-      const [zonesRes, policyRes] = await Promise.all([
-        api.getZones(),
-        api.getAiPricingPolicy().catch(() => ({ success: false })),
-      ]);
-      if (zonesRes.success) {
-        setZones(zonesRes.data);
-        if (zonesRes.data.length > 0) {
-          setSimForm((prev) => ({
-            ...prev,
-            pickupZoneId: prev.pickupZoneId || String(zonesRes.data[0].id),
-            dropZoneId:
-              prev.dropZoneId || String(zonesRes.data[zonesRes.data.length > 1 ? 1 : 0].id),
-          }));
-        }
-      }
+      const policyRes = await api.getAiPricingPolicy().catch(() => ({ success: false }));
       if (policyRes?.success && policyRes.data) {
         setAiPolicy(policyRes.data);
       }
@@ -78,7 +67,6 @@ export default function RatesModule() {
         ...aiPolicy,
         baseRatePerKg: Number(aiPolicy.baseRatePerKg),
         b2bRatePerKg: Number(aiPolicy.b2bRatePerKg),
-        interZoneBaseFee: Number(aiPolicy.interZoneBaseFee),
         defaultCodCharge: Number(aiPolicy.defaultCodCharge),
         distanceRatePerKm: Number(aiPolicy.distanceRatePerKm),
         trafficMaxSurgePct: Number(aiPolicy.trafficMaxSurgePct),
@@ -92,14 +80,14 @@ export default function RatesModule() {
         setAiPolicy(res.data);
       }
     } catch (err) {
-      alert(err.message || "Failed to save AI policy.");
+      alert(err.message || "Failed to save automation policy.");
     } finally {
       setSavingPolicy(false);
     }
   };
 
   const handleResetAiPolicy = async () => {
-    if (!window.confirm("Reset AI Pricing Policy to factory defaults?")) return;
+    if (!window.confirm("Reset Automated Pricing Policy to factory defaults?")) return;
     try {
       setSavingPolicy(true);
       const res = await api.resetAiPricingPolicy();
@@ -119,13 +107,14 @@ export default function RatesModule() {
     try {
       setSimulating(true);
       const res = await api.simulateAiPricing({
-        pickupZoneId: Number(simForm.pickupZoneId),
-        dropZoneId: Number(simForm.dropZoneId),
+        pickupAddress: simForm.pickupAddress,
+        dropAddress: simForm.dropAddress,
         lengthCm: Number(simForm.lengthCm),
         widthCm: Number(simForm.widthCm),
         heightCm: Number(simForm.heightCm),
         actualWeight: Number(simForm.actualWeight),
         orderType: simForm.orderType,
+        objectType: simForm.objectType,
         paymentType: simForm.paymentType,
       });
       if (res.success) {
@@ -139,34 +128,47 @@ export default function RatesModule() {
     }
   };
 
+  const handleRateCardCameraDetected = (data) => {
+    setCameraScannerOpen(false);
+    setCameraVisionInfo(data);
+    setSimForm((prev) => ({
+      ...prev,
+      lengthCm: String(data.lengthCm),
+      widthCm: String(data.widthCm),
+      heightCm: String(data.heightCm),
+      actualWeight: String(data.estimatedWeightKg ?? prev.actualWeight),
+      objectType: data.objectType || prev.objectType,
+    }));
+  };
+
   return (
     <div className="fade-in">
       <div className="page-title-section">
         <div>
           <h1 className="page-title" style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-            <Sparkles size={22} className="text-primary" /> AI Pricing Agent (Gemini)
+            <Sparkles size={22} className="text-primary" /> Automated Pricing Engine
           </h1>
           <p className="page-subtitle">
-            Dynamic multi-factor shipment pricing powered by Gemini LLM — static rate cards removed
+            Dynamic multi-factor shipment pricing automation powered by live operational telemetry
           </p>
         </div>
       </div>
 
       {loading ? (
         <div className="table-card" style={{ padding: "40px", textAlign: "center" }}>
-          Loading AI Pricing Agent settings...
+          Loading Automated Pricing Engine settings...
         </div>
       ) : (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: "20px" }}>
-          {/* Editable AI Policy Card */}
+          {/* Editable Automation Policy Card */}
           <form onSubmit={handleSaveAiPolicy} className="table-card" style={{ padding: "22px" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", gap: "12px" }}>
               <div>
                 <h3 style={{ fontSize: "1rem", fontWeight: "800", margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
-                  <Sliders size={18} className="text-primary" /> Dynamic AI Pricing Policy
+                  <Sliders size={18} className="text-primary" /> Dynamic Pricing Automation Policy
                 </h3>
                 <p style={{ fontSize: "0.75rem", color: "var(--text-muted)", margin: "4px 0 0 0" }}>
-                  Edit baseline tariffs, traffic/distance/size weights & Gemini instructions
+                  Edit baseline tariffs, traffic/distance/size weights & custom automation rules
                 </p>
               </div>
               <label style={{ display: "inline-flex", alignItems: "center", gap: "8px", fontSize: "0.8rem", fontWeight: "700", cursor: "pointer" }}>
@@ -175,7 +177,7 @@ export default function RatesModule() {
                   checked={!!aiPolicy.enabled}
                   onChange={(e) => setAiPolicy({ ...aiPolicy, enabled: e.target.checked })}
                 />
-                {aiPolicy.enabled ? "AI Enabled" : "Baseline Only"}
+                {aiPolicy.enabled ? "Automation Enabled" : "Baseline Only"}
               </label>
             </div>
 
@@ -204,43 +206,30 @@ export default function RatesModule() {
               </div>
             </div>
 
-            <div className="form-group row">
-              <div>
-                <label className="form-label">Inter-Zone Base Fee (₹)</label>
-                <input
-                  type="number"
-                  step="1"
-                  min="0"
-                  className="form-input"
-                  value={aiPolicy.interZoneBaseFee}
-                  onChange={(e) => setAiPolicy({ ...aiPolicy, interZoneBaseFee: e.target.value })}
-                />
-              </div>
-              <div>
-                <label className="form-label">Default COD Surcharge (₹)</label>
-                <input
-                  type="number"
-                  step="1"
-                  min="0"
-                  className="form-input"
-                  value={aiPolicy.defaultCodCharge}
-                  onChange={(e) => setAiPolicy({ ...aiPolicy, defaultCodCharge: e.target.value })}
-                />
-              </div>
+            <div className="form-group">
+              <label className="form-label">Default COD Surcharge (₹)</label>
+              <input
+                type="number"
+                step="1"
+                min="0"
+                className="form-input"
+                value={aiPolicy.defaultCodCharge}
+                onChange={(e) => setAiPolicy({ ...aiPolicy, defaultCodCharge: e.target.value })}
+              />
             </div>
 
             <div className="form-group row">
               <div>
-                <label className="form-label">Gemini Model</label>
+                <label className="form-label">Automation Engine Tier</label>
                 <select
                   className="form-input"
                   value={aiPolicy.model}
                   onChange={(e) => setAiPolicy({ ...aiPolicy, model: e.target.value })}
                 >
-                  <option value="gemini-2.5-flash">gemini-2.5-flash (Recommended)</option>
-                  <option value="gemini-flash-latest">gemini-flash-latest</option>
-                  <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite</option>
-                  <option value="gemini-2.5-pro">gemini-2.5-pro</option>
+                  <option value="gemini-2.5-flash">Standard Fast Engine (Recommended)</option>
+                  <option value="gemini-flash-latest">Balanced Dynamic Engine</option>
+                  <option value="gemini-2.5-flash-lite">Lightweight High-Speed Engine</option>
+                  <option value="gemini-2.5-pro">High-Precision Analysis Engine</option>
                 </select>
               </div>
               <div>
@@ -337,14 +326,14 @@ export default function RatesModule() {
             </div>
 
             <div className="form-group">
-              <label className="form-label">Admin Custom Pricing Instructions (Prompt Policy)</label>
+              <label className="form-label">Custom Pricing Automation Rules</label>
               <textarea
                 rows={3}
                 className="form-input"
                 style={{ minHeight: "76px", resize: "vertical" }}
                 value={aiPolicy.adminCustomInstructions}
                 onChange={(e) => setAiPolicy({ ...aiPolicy, adminCustomInstructions: e.target.value })}
-                placeholder="Tell Gemini how to balance promotions, traffic congestion, heavy packages, or fleet load..."
+                placeholder="Specify custom business rules for promotions, peak traffic congestion, heavy packages, or fleet load..."
               />
             </div>
 
@@ -358,51 +347,67 @@ export default function RatesModule() {
                 <RotateCcw size={15} /> Reset Defaults
               </button>
               <button type="submit" className="btn btn-primary" disabled={savingPolicy}>
-                {savingPolicy ? "Saving Policy..." : "Save AI Policy"}
+                {savingPolicy ? "Saving Policy..." : "Save Automation Policy"}
               </button>
             </div>
           </form>
 
-          {/* Live AI Pricing Simulator Card */}
+          {/* Live Automated Pricing Simulator Card */}
           <div className="table-card" style={{ padding: "22px" }}>
-            <div style={{ marginBottom: "16px" }}>
-              <h3 style={{ fontSize: "1rem", fontWeight: "800", margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
-                <Sparkles size={18} className="text-primary" /> Live AI Price Simulator
-              </h3>
-              <p style={{ fontSize: "0.75rem", color: "var(--text-muted)", margin: "4px 0 0 0" }}>
-                Test how Gemini prices any route using live traffic, parcel size, weight & zone demand
-              </p>
+            <div style={{ marginBottom: "16px", display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "10px", flexWrap: "wrap" }}>
+              <div>
+                <h3 style={{ fontSize: "1rem", fontWeight: "800", margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
+                  <Sparkles size={18} className="text-primary" /> Live Automated Price Simulator
+                </h3>
+                <p style={{ fontSize: "0.75rem", color: "var(--text-muted)", margin: "4px 0 0 0" }}>
+                  Test Category Base Price + Predicted Cost + Distance Fare (₹30 first 1.5 km, ₹20/km extra)
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ padding: "6px 10px", fontSize: "0.75rem" }}
+                onClick={() => setCameraScannerOpen(true)}
+              >
+                <Camera size={14} /> Scan Parcel
+              </button>
             </div>
+
+            {cameraVisionInfo && (
+              <div style={{ marginBottom: "12px", padding: "8px 10px", borderRadius: "var(--radius-sm)", backgroundColor: "var(--bg-app)", border: "1px solid var(--border)", fontSize: "0.72rem" }}>
+                <strong>Detected: {cameraVisionInfo.objectType}</strong> ({cameraVisionInfo.packageType}) • {cameraVisionInfo.lengthCm}×{cameraVisionInfo.widthCm}×{cameraVisionInfo.heightCm} cm, {cameraVisionInfo.estimatedWeightKg} kg
+              </div>
+            )}
+
+            <LiveCameraDimensionScanner
+              isOpen={cameraScannerOpen}
+              onClose={() => setCameraScannerOpen(false)}
+              onDetected={handleRateCardCameraDetected}
+            />
 
             <form onSubmit={handleRunSimulation}>
               <div className="form-group row">
                 <div>
-                  <label className="form-label">Pickup Zone</label>
-                  <select
+                  <label className="form-label">Pickup Address</label>
+                  <input
+                    type="text"
                     className="form-input"
-                    value={simForm.pickupZoneId}
-                    onChange={(e) => setSimForm({ ...simForm, pickupZoneId: e.target.value })}
+                    value={simForm.pickupAddress}
+                    onChange={(e) => setSimForm({ ...simForm, pickupAddress: e.target.value })}
+                    placeholder="Any pickup address or city"
                     required
-                  >
-                    <option value="">-- Zone --</option>
-                    {zones.map((z) => (
-                      <option key={z.id} value={z.id}>{z.name}</option>
-                    ))}
-                  </select>
+                  />
                 </div>
                 <div>
-                  <label className="form-label">Drop Zone</label>
-                  <select
+                  <label className="form-label">Drop Address</label>
+                  <input
+                    type="text"
                     className="form-input"
-                    value={simForm.dropZoneId}
-                    onChange={(e) => setSimForm({ ...simForm, dropZoneId: e.target.value })}
+                    value={simForm.dropAddress}
+                    onChange={(e) => setSimForm({ ...simForm, dropAddress: e.target.value })}
+                    placeholder="Any drop address or city"
                     required
-                  >
-                    <option value="">-- Zone --</option>
-                    {zones.map((z) => (
-                      <option key={z.id} value={z.id}>{z.name}</option>
-                    ))}
-                  </select>
+                  />
                 </div>
               </div>
 
@@ -452,8 +457,23 @@ export default function RatesModule() {
                 </div>
               </div>
 
+              <div className="form-group">
+                <label className="form-label">Object Type (Category Base Price)</label>
+                <select
+                  className="form-input"
+                  value={simForm.objectType}
+                  onChange={(e) => setSimForm({ ...simForm, objectType: e.target.value })}
+                >
+                  {OBJECT_TYPE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label} (₹{opt.basePrice})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               <button type="submit" className="btn btn-primary" style={{ width: "100%" }} disabled={simulating}>
-                <Play size={15} /> {simulating ? "Evaluating via Gemini AI..." : "Run AI Price Simulation"}
+                <Play size={15} /> {simulating ? "Calculating Automated Quote..." : "Run Price Simulation"}
               </button>
             </form>
 
@@ -465,7 +485,7 @@ export default function RatesModule() {
               <div style={{ marginTop: "18px", padding: "16px", border: "1px solid var(--border)", borderRadius: "var(--radius-md)", backgroundColor: "var(--bg-app)" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
                   <span style={{ fontSize: "0.72rem", fontWeight: "800", padding: "3px 8px", borderRadius: "12px", backgroundColor: "var(--primary-light)", color: "var(--primary)" }}>
-                    {simResult.mode} • {simResult.model}
+                    {simResult.mode === "AUTOMATED_PRICING" ? "AUTOMATED PRICING" : simResult.mode}
                   </span>
                   <span style={{ fontSize: "0.72rem", color: "var(--text-muted)", fontWeight: "600" }}>
                     Multiplier: {simResult.multiplierApplied}x ({simResult.deltaPct >= 0 ? `+${simResult.deltaPct}%` : `${simResult.deltaPct}%`})
@@ -474,16 +494,18 @@ export default function RatesModule() {
 
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "8px", marginBottom: "12px" }}>
                   <div style={{ padding: "8px", borderRadius: "var(--radius-sm)", backgroundColor: "var(--surface)" }}>
-                    <div style={{ fontSize: "0.68rem", color: "var(--text-muted)" }}>Baseline Tariff</div>
-                    <div style={{ fontSize: "0.95rem", fontWeight: "700" }}>₹{Number(simResult.baseDeliveryCharge).toFixed(2)}</div>
+                    <div style={{ fontSize: "0.68rem", color: "var(--text-muted)" }}>Category + Distance</div>
+                    <div style={{ fontSize: "0.9rem", fontWeight: "700" }}>
+                      ₹{Number(simResult.categoryBasePrice || 0).toFixed(0)} + ₹{Number(simResult.distanceCharge || 0).toFixed(2)}
+                    </div>
                   </div>
                   <div style={{ padding: "8px", borderRadius: "var(--radius-sm)", backgroundColor: "var(--surface)" }}>
-                    <div style={{ fontSize: "0.68rem", color: "var(--text-muted)" }}>AI Delivery Fee</div>
-                    <div style={{ fontSize: "0.95rem", fontWeight: "800", color: "var(--primary)" }}>₹{Number(simResult.recommendedDeliveryCharge).toFixed(2)}</div>
+                    <div style={{ fontSize: "0.68rem", color: "var(--text-muted)" }}>Predicted Cost</div>
+                    <div style={{ fontSize: "0.95rem", fontWeight: "700" }}>₹{Number(simResult.predictedCost ?? simResult.baseDeliveryCharge).toFixed(2)}</div>
                   </div>
                   <div style={{ padding: "8px", borderRadius: "var(--radius-sm)", backgroundColor: "var(--surface)" }}>
-                    <div style={{ fontSize: "0.68rem", color: "var(--text-muted)" }}>Total (+COD)</div>
-                    <div style={{ fontSize: "0.95rem", fontWeight: "800" }}>₹{Number(simResult.totalAmount).toFixed(2)}</div>
+                    <div style={{ fontSize: "0.68rem", color: "var(--text-muted)" }}>Final Cost (+COD)</div>
+                    <div style={{ fontSize: "0.95rem", fontWeight: "800", color: "var(--primary)" }}>₹{Number(simResult.totalAmount).toFixed(2)}</div>
                   </div>
                 </div>
 
@@ -497,12 +519,14 @@ export default function RatesModule() {
 
                 {simResult.factorBreakdown && (
                   <div style={{ fontSize: "0.75rem", display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px 12px", borderTop: "1px solid var(--border)", paddingTop: "8px", marginBottom: "8px" }}>
-                    <div>Baseline Zone: <strong>₹{simResult.factorBreakdown.baseZoneCharge}</strong></div>
-                    <div>Distance: <strong>₹{simResult.factorBreakdown.distanceAdjustment}</strong></div>
+                    <div>Category ({simResult.objectType || simForm.objectType}): <strong>₹{simResult.factorBreakdown.categoryBasePrice ?? simResult.categoryBasePrice}</strong></div>
+                    <div>Distance Fare ({simResult.telemetry?.distanceKm} km): <strong>₹{simResult.factorBreakdown.distanceAdjustment}</strong></div>
+                    <div>Baseline Rate: <strong>₹{simResult.factorBreakdown.baseZoneCharge}</strong></div>
                     <div>Traffic: <strong>₹{simResult.factorBreakdown.trafficSurcharge}</strong></div>
                     <div>Size/Weight: <strong>₹{simResult.factorBreakdown.sizeWeightHandling}</strong></div>
                     <div>Fleet Demand: <strong>₹{simResult.factorBreakdown.demandSurge}</strong></div>
                     <div>Fuel & Ops: <strong>₹{simResult.factorBreakdown.fuelOpsSurcharge}</strong></div>
+                    <div>Predicted Subtotal: <strong>₹{simResult.factorBreakdown.predictedCost ?? simResult.predictedCost}</strong></div>
                   </div>
                 )}
 
@@ -511,6 +535,24 @@ export default function RatesModule() {
                 </div>
               </div>
             )}
+
+            {/* Category & Distance Rate Card Reference */}
+            <div style={{ marginTop: "18px", padding: "14px", border: "1px solid var(--border)", borderRadius: "var(--radius-md)", backgroundColor: "var(--bg-app)" }}>
+              <div style={{ fontSize: "0.82rem", fontWeight: "800", marginBottom: "8px" }}>
+                Object Type & Distance Rate Card
+              </div>
+              <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)", marginBottom: "8px" }}>
+                Distance Fare: <strong>₹30</strong> minimum (first 1.5 km), then <strong>₹20/km</strong> for additional distance.
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px 12px", fontSize: "0.72rem" }}>
+                {OBJECT_TYPE_OPTIONS.map((opt) => (
+                  <div key={opt.value} style={{ display: "flex", justifyContent: "space-between" }}>
+                    <span style={{ color: "var(--text-muted)" }}>{opt.label}</span>
+                    <strong>₹{opt.basePrice}</strong>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
       )}

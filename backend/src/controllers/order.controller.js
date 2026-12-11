@@ -5,8 +5,10 @@ import {
     estimateOrderChargesService,
     assignAgentService,
     updateOrderStatusService,
-    updateOrderPriceService
+    updateOrderPriceService,
+    submitOrderFeedbackService
 } from "../services/order.service.js";
+import { getOrderRecommendationsWithHistory } from "../services/agentAssignment.service.js";
 import { detectParcelDimensionsFromImage } from "../services/visionDimension.service.js";
 
 export const createOrder = async (req, res) => {
@@ -118,6 +120,21 @@ export const getOrderById = async (req, res) => {
 
 };
 
+export const getAgentRecommendations = async (req, res) => {
+    try {
+        const result = await getOrderRecommendationsWithHistory(Number(req.params.id));
+        res.json({
+            success: true,
+            data: result
+        });
+    } catch (err) {
+        res.status(err.statusCode || 400).json({
+            success: false,
+            message: err.message
+        });
+    }
+};
+
 export const assignAgent = async (req, res) => {
 
     try {
@@ -128,13 +145,28 @@ export const assignAgent = async (req, res) => {
 
             req.body.agentId,
 
-            req.user.id
+            req.user.id,
+
+            {
+                override: Boolean(req.body.override),
+                overrideReason: req.body.overrideReason
+            }
 
         );
 
         const io = req.app.get("io");
         if (io) {
-            io.emit("order:status", { orderId: order.id, status: order.status, assignedAgentId: order.assignedAgentId });
+            io.emit("order:status", {
+                orderId: order.id,
+                status: order.status,
+                assignedAgentId: order.assignedAgentId
+            });
+            io.emit("order:assigned", {
+                orderId: order.id,
+                assignedAgentId: order.assignedAgentId,
+                assignment: order.assignment,
+                evaluation: order.evaluation
+            });
         }
 
         res.json({
@@ -151,7 +183,7 @@ export const assignAgent = async (req, res) => {
 
     catch (err) {
 
-        res.status(400).json({
+        res.status(err.statusCode || 400).json({
 
             success: false,
 
@@ -266,6 +298,37 @@ export const updateOrderPrice = async (req, res) => {
         });
     } catch (err) {
         res.status(400).json({
+            success: false,
+            message: err.message
+        });
+    }
+};
+
+export const submitOrderFeedback = async (req, res) => {
+    try {
+        const order = await submitOrderFeedbackService(
+            Number(req.params.id),
+            req.user.id,
+            req.user.role,
+            req.body || {}
+        );
+
+        const io = req.app.get("io");
+        if (io) {
+            io.emit("order:status", {
+                orderId: order.id,
+                status: order.status,
+                customerRating: order.customerRating
+            });
+        }
+
+        res.json({
+            success: true,
+            message: "Thank you for your delivery feedback.",
+            data: order
+        });
+    } catch (err) {
+        res.status(err.statusCode || 400).json({
             success: false,
             message: err.message
         });

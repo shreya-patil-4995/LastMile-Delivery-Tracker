@@ -45,7 +45,7 @@ export default function CODChargesModule() {
       if (res.success && res.data) {
         setPolicy(res.data);
         setCodInput(String(res.data.defaultCodCharge));
-        setSavedNotice("Global COD surcharge saved in AI Pricing Policy.");
+        setSavedNotice("Global COD surcharge saved in Automated Pricing Policy.");
       }
     } catch (err) {
       setErrorMessage(err.message || "Failed to update COD Charge.");
@@ -60,7 +60,7 @@ export default function CODChargesModule() {
         <div>
           <h1 className="page-title">COD Surcharges Configuration</h1>
           <p className="page-subtitle">
-            Manage global Cash on Delivery handling fees applied by the AI Pricing Agent
+            Manage global Cash on Delivery handling fees applied by the Automated Pricing Engine
           </p>
         </div>
       </div>

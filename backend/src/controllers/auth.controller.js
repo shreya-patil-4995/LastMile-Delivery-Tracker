@@ -5,7 +5,7 @@ import generateToken from "../utils/generateToken.js";
 export const login = async (req, res) => {
     try {
 
-        const { email, password } = req.body;
+        const { email, password, latitude, longitude } = req.body;
 
         // Basic Validation
         if (!email || !password) {
@@ -19,6 +19,11 @@ export const login = async (req, res) => {
         const user = await prisma.user.findUnique({
             where: {
                 email
+            },
+            include: {
+                agentProfile: {
+                    include: { location: true }
+                }
             }
         });
 
@@ -39,6 +44,53 @@ export const login = async (req, res) => {
             });
         }
 
+        // Capture live GPS location on login for Delivery Agents
+        let updatedAgentLocation = user.agentProfile?.location || null;
+        let updatedAvailability = user.agentProfile?.availability ?? false;
+
+        if (
+            user.role === "AGENT" &&
+            user.agentProfile &&
+            latitude !== undefined &&
+            latitude !== null &&
+            longitude !== undefined &&
+            longitude !== null
+        ) {
+            const lat = Number(latitude);
+            const lng = Number(longitude);
+            if (
+                Number.isFinite(lat) &&
+                Number.isFinite(lng) &&
+                lat >= -90 &&
+                lat <= 90 &&
+                lng >= -180 &&
+                lng <= 180 &&
+                !(lat === 0 && lng === 0)
+            ) {
+                const now = new Date();
+                updatedAgentLocation = await prisma.agentLocation.upsert({
+                    where: { agentId: user.agentProfile.id },
+                    update: { latitude: lat, longitude: lng, lastSeen: now },
+                    create: { agentId: user.agentProfile.id, latitude: lat, longitude: lng, lastSeen: now }
+                });
+                await prisma.agentProfile.update({
+                    where: { id: user.agentProfile.id },
+                    data: { availability: true }
+                });
+                updatedAvailability = true;
+
+                const io = req.app.get("io");
+                if (io) {
+                    io.emit("agent:location", {
+                        agentId: user.id,
+                        latitude: lat,
+                        longitude: lng,
+                        lastSeen: now
+                    });
+                }
+            }
+        }
+
         // Generate JWT
         const token = generateToken(user);
 
@@ -51,7 +103,16 @@ export const login = async (req, res) => {
                 firstName: user.firstName,
                 lastName: user.lastName,
                 email: user.email,
-                role: user.role
+                role: user.role,
+                ...(user.role === "AGENT" && user.agentProfile
+                    ? {
+                          agentProfile: {
+                              id: user.agentProfile.id,
+                              availability: updatedAvailability,
+                              location: updatedAgentLocation
+                          }
+                      }
+                    : {})
             }
         });
 

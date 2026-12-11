@@ -76,12 +76,15 @@ const getSuccessMessage = (url, method) => {
 
   if (lowercaseUrl.includes("/orders")) {
     if (lowercaseUrl.includes("/assign-agent")) {
-      return "Agent assigned successful";
+      return "Agent assigned successfully";
+    }
+    if (lowercaseUrl.includes("/feedback")) {
+      return "Feedback submitted successfully";
     }
     if (lowercaseUrl.includes("/status")) {
-      return "Order status updated successful";
+      return "Order status updated successfully";
     }
-    return "Order placed successful";
+    return "Order placed successfully";
   }
   
   if (lowercaseUrl.includes("/customers")) {
@@ -95,16 +98,8 @@ const getSuccessMessage = (url, method) => {
     return method === "POST" ? "Agent onboarding successful" : "Agent details updated successful";
   }
 
-  if (lowercaseUrl.includes("/zones")) {
-    return method === "POST" ? "Zone activated successful" : "Zone modified successful";
-  }
-
-  if (lowercaseUrl.includes("/areas")) {
-    return method === "POST" ? "Area registered successful" : "Area modified successful";
-  }
-
   if (lowercaseUrl.includes("/rates")) {
-    return method === "POST" ? "Rate rule created successful" : "Rate rule updated successful";
+    return "AI pricing policy updated";
   }
 
   return "Action successful";
@@ -157,11 +152,16 @@ export const api = {
   },
 
   // Auth
-  login: async (email, password) => {
+  login: async (email, password, coords = null) => {
+    const body = { email, password };
+    if (coords?.latitude != null && coords?.longitude != null) {
+      body.latitude = Number(coords.latitude);
+      body.longitude = Number(coords.longitude);
+    }
     const response = await fetch(`${API_BASE_URL}/auth/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify(body),
     });
     return handleResponse(response);
   },
@@ -245,11 +245,32 @@ export const api = {
     return handleResponse(response);
   },
 
-  assignAgent: async (orderId, agentId) => {
+  getAgentRecommendations: async (orderId) => {
+    const response = await fetch(`${API_BASE_URL}/orders/${orderId}/agent-recommendations`, {
+      method: "GET",
+      headers: getHeaders(),
+    });
+    return handleResponse(response);
+  },
+
+  assignAgent: async (orderId, agentId, options = {}) => {
     const response = await fetch(`${API_BASE_URL}/orders/${orderId}/assign-agent`, {
       method: "PATCH",
       headers: getHeaders(),
-      body: JSON.stringify({ agentId: Number(agentId) }),
+      body: JSON.stringify({
+        agentId: agentId === "auto" || !agentId ? "auto" : Number(agentId),
+        override: Boolean(options.override),
+        overrideReason: options.overrideReason || "",
+      }),
+    });
+    return handleResponse(response);
+  },
+
+  submitOrderFeedback: async (orderId, rating, feedback = "") => {
+    const response = await fetch(`${API_BASE_URL}/orders/${orderId}/feedback`, {
+      method: "PATCH",
+      headers: getHeaders(),
+      body: JSON.stringify({ rating: Number(rating), feedback }),
     });
     return handleResponse(response);
   },
@@ -362,152 +383,11 @@ export const api = {
     return handleResponse(response);
   },
 
-  updateAgentAvailability: async (id, availability) => {
+  adminUpdateAgentAvailability: async (id, availability) => {
     const response = await fetch(`${API_BASE_URL}/agents/${id}/availability`, {
       method: "PATCH",
       headers: getHeaders(),
       body: JSON.stringify({ availability: Boolean(availability) }),
-    });
-    return handleResponse(response);
-  },
-
-  // Zones
-  getZones: async () => {
-    const response = await fetch(`${API_BASE_URL}/zones`, {
-      method: "GET",
-      headers: getHeaders(),
-    });
-    return handleResponse(response);
-  },
-
-  getZoneById: async (id) => {
-    const response = await fetch(`${API_BASE_URL}/zones/${id}`, {
-      method: "GET",
-      headers: getHeaders(),
-    });
-    return handleResponse(response);
-  },
-
-  createZone: async (zoneData) => {
-    const response = await fetch(`${API_BASE_URL}/zones`, {
-      method: "POST",
-      headers: getHeaders(),
-      body: JSON.stringify(zoneData),
-    });
-    return handleResponse(response);
-  },
-
-  updateZone: async (id, zoneData) => {
-    const response = await fetch(`${API_BASE_URL}/zones/${id}`, {
-      method: "PUT",
-      headers: getHeaders(),
-      body: JSON.stringify(zoneData),
-    });
-    return handleResponse(response);
-  },
-
-  deleteZone: async (id) => {
-    const response = await fetch(`${API_BASE_URL}/zones/${id}`, {
-      method: "DELETE",
-      headers: getHeaders(),
-    });
-    return handleResponse(response);
-  },
-
-  // Areas
-  getAreas: async () => {
-    const response = await fetch(`${API_BASE_URL}/areas`, {
-      method: "GET",
-      headers: getHeaders(),
-    });
-    return handleResponse(response);
-  },
-
-  getAreaById: async (id) => {
-    const response = await fetch(`${API_BASE_URL}/areas/${id}`, {
-      method: "GET",
-      headers: getHeaders(),
-    });
-    return handleResponse(response);
-  },
-
-  createArea: async (areaData) => {
-    const response = await fetch(`${API_BASE_URL}/areas`, {
-      method: "POST",
-      headers: getHeaders(),
-      body: JSON.stringify(areaData),
-    });
-    return handleResponse(response);
-  },
-
-  updateArea: async (id, areaData) => {
-    const response = await fetch(`${API_BASE_URL}/areas/${id}`, {
-      method: "PUT",
-      headers: getHeaders(),
-      body: JSON.stringify(areaData),
-    });
-    return handleResponse(response);
-  },
-
-  deleteArea: async (id) => {
-    const response = await fetch(`${API_BASE_URL}/areas/${id}`, {
-      method: "DELETE",
-      headers: getHeaders(),
-    });
-    return handleResponse(response);
-  },
-
-  // Rates
-  getRates: async () => {
-    const response = await fetch(`${API_BASE_URL}/rates`, {
-      method: "GET",
-      headers: getHeaders(),
-    });
-    return handleResponse(response);
-  },
-
-  getRateById: async (id) => {
-    const response = await fetch(`${API_BASE_URL}/rates/${id}`, {
-      method: "GET",
-      headers: getHeaders(),
-    });
-    return handleResponse(response);
-  },
-
-  createRate: async (rateData) => {
-    const response = await fetch(`${API_BASE_URL}/rates`, {
-      method: "POST",
-      headers: getHeaders(),
-      body: JSON.stringify({
-        ...rateData,
-        pickupZoneId: Number(rateData.pickupZoneId),
-        dropZoneId: Number(rateData.dropZoneId),
-        ratePerKg: Number(rateData.ratePerKg),
-        codCharge: Number(rateData.codCharge || 0),
-      }),
-    });
-    return handleResponse(response);
-  },
-
-  updateRate: async (id, rateData) => {
-    const response = await fetch(`${API_BASE_URL}/rates/${id}`, {
-      method: "PUT",
-      headers: getHeaders(),
-      body: JSON.stringify({
-        ...rateData,
-        pickupZoneId: Number(rateData.pickupZoneId),
-        dropZoneId: Number(rateData.dropZoneId),
-        ratePerKg: Number(rateData.ratePerKg),
-        codCharge: Number(rateData.codCharge || 0),
-      }),
-    });
-    return handleResponse(response);
-  },
-
-  deleteRate: async (id) => {
-    const response = await fetch(`${API_BASE_URL}/rates/${id}`, {
-      method: "DELETE",
-      headers: getHeaders(),
     });
     return handleResponse(response);
   },
@@ -565,11 +445,32 @@ export const api = {
     return handleResponse(response);
   },
 
-  updateAgentAvailability: async (availability) => {
+  updateAgentAvailability: async (availability, coords = null) => {
     const response = await fetch(`${API_BASE_URL}/agent-dashboard/availability`, {
       method: "PATCH",
       headers: getHeaders(),
-      body: JSON.stringify({ availability: Boolean(availability) }),
+      body: JSON.stringify({
+        availability: Boolean(availability),
+        latitude: coords?.latitude,
+        longitude: coords?.longitude,
+      }),
+    });
+    return handleResponse(response);
+  },
+
+  updateAgentLocation: async (latitude, longitude, orderId = null) => {
+    const response = await fetch(`${API_BASE_URL}/agent-dashboard/location`, {
+      method: "PATCH",
+      headers: getHeaders(),
+      body: JSON.stringify({ latitude, longitude, orderId }),
+    });
+    return handleResponse(response);
+  },
+
+  getLiveMap: async () => {
+    const response = await fetch(`${API_BASE_URL}/admin/live-map`, {
+      method: "GET",
+      headers: getHeaders(),
     });
     return handleResponse(response);
   },

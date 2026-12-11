@@ -20,7 +20,7 @@ export default function DashboardHome({
   setActiveModule,
   onCreateOrder,
   onAddAgent,
-  onCreateZone,
+  onLiveMap,
   onAddRate,
   onViewFailed,
 }) {
@@ -46,7 +46,6 @@ export default function DashboardHome({
     b2cCount: 0,
     codCount: 0,
     prepaidCount: 0,
-    zoneCounts: {},
   });
 
   useEffect(() => {
@@ -58,18 +57,16 @@ export default function DashboardHome({
         const dashRes = await api.getDashboardData();
         const baseCounts = dashRes.success ? dashRes.data : {};
 
-        // Fetch orders, agents, customers, zones for thorough dynamic aggregation
-        const [ordersRes, agentsRes, customersRes, zonesRes] = await Promise.all([
+        // Fetch orders, agents, customers for dynamic aggregation
+        const [ordersRes, agentsRes, customersRes] = await Promise.all([
           api.getOrders({ limit: 100 }),
           api.getAgents(),
           api.getCustomers(),
-          api.getZones(),
         ]);
 
         const orders = ordersRes.success ? ordersRes.data.orders : [];
         const agents = agentsRes.success ? agentsRes.data : [];
         const customers = customersRes.success ? customersRes.data : [];
-        const zones = zonesRes.success ? zonesRes.data : [];
 
         // Aggregate orders by status
         const pending = orders.filter((o) => o.status === "PENDING").length;
@@ -166,7 +163,6 @@ export default function DashboardHome({
         let b2c = 0;
         let cod = 0;
         let prepaid = 0;
-        let zonesMap = {};
 
         orders.forEach((o) => {
           if (o.orderType === "B2B") b2b++;
@@ -174,9 +170,6 @@ export default function DashboardHome({
 
           if (o.paymentType === "COD") cod++;
           else prepaid++;
-
-          const zName = o.dropZone?.name || "North Hub";
-          zonesMap[zName] = (zonesMap[zName] || 0) + 1;
         });
 
         setDistributions({
@@ -184,7 +177,6 @@ export default function DashboardHome({
           b2cCount: b2c,
           codCount: cod,
           prepaidCount: prepaid,
-          zoneCounts: zonesMap,
         });
 
       } catch (err) {
@@ -326,11 +318,11 @@ export default function DashboardHome({
         <button onClick={onAddAgent} className="btn btn-secondary btn-sm" style={{ padding: "6px 12px", fontSize: "0.8rem" }}>
           <Plus size={14} /> Add Agent
         </button>
-        <button onClick={onCreateZone} className="btn btn-secondary btn-sm" style={{ padding: "6px 12px", fontSize: "0.8rem" }}>
-          <Plus size={14} /> Create Zone
+        <button onClick={onLiveMap} className="btn btn-secondary btn-sm" style={{ padding: "6px 12px", fontSize: "0.8rem" }}>
+          <Plus size={14} /> Live Map
         </button>
         <button onClick={onAddRate} className="btn btn-secondary btn-sm" style={{ padding: "6px 12px", fontSize: "0.8rem" }}>
-          <Plus size={14} /> AI Pricing Policy
+          <Plus size={14} /> Pricing Automation
         </button>
         <button onClick={onViewFailed} className="btn btn-secondary btn-sm" style={{ padding: "6px 12px", fontSize: "0.8rem", color: "var(--status-failed)" }}>
           <AlertTriangle size={14} /> Failed Deliveries

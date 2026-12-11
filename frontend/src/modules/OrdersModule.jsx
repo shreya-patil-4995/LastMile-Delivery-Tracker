@@ -29,6 +29,8 @@ import {
 import { api } from "../utils/api";
 import { fetchMapAddressSuggestions } from "../utils/addressAndVision";
 import LiveCameraDimensionScanner from "../components/LiveCameraDimensionScanner";
+import AssignAgentModal from "../components/AssignAgentModal";
+import { OBJECT_TYPE_OPTIONS } from "../utils/objectTypes";
 
 export default function OrdersModule({
   searchQuery,
@@ -48,13 +50,9 @@ export default function OrdersModule({
   const [typeFilter, setTypeFilter] = useState("");
   const [paymentFilter, setPaymentFilter] = useState("");
   const [customerFilter, setCustomerFilter] = useState("");
-  const [zoneFilter, setZoneFilter] = useState("");
 
   // Lists for dropdown options
   const [customers, setCustomers] = useState([]);
-  const [zones, setZones] = useState([]);
-  const [areas, setAreas] = useState([]);
-  const [agents, setAgents] = useState([]);
 
   // Modals state
   const [selectedOrder, setSelectedOrder] = useState(null);
@@ -80,8 +78,6 @@ export default function OrdersModule({
   // Forms state
   const [newOrder, setNewOrder] = useState({
     customerId: "",
-    pickupAreaId: "",
-    dropAreaId: "",
     pickupAddress: "",
     dropAddress: "",
     lengthCm: "",
@@ -89,11 +85,11 @@ export default function OrdersModule({
     heightCm: "",
     actualWeight: "",
     orderType: "B2C",
+    objectType: "Other",
     paymentType: "PREPAID",
     customDeliveryCharge: "",
     customCodCharge: "",
   });
-  const [selectedAgentId, setSelectedAgentId] = useState("");
   const [overrideStatus, setOverrideStatus] = useState("PENDING");
   const [statusRemarks, setStatusRemarks] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
@@ -108,17 +104,11 @@ export default function OrdersModule({
 
   async function loadDropdowns() {
     try {
-      const [custRes, zonesRes, areasRes, agentsRes, configRes] = await Promise.all([
+      const [custRes, configRes] = await Promise.all([
         api.getCustomers(),
-        api.getZones(),
-        api.getAreas(),
-        api.getAgents(),
         api.getConfig().catch(() => ({ success: false })),
       ]);
       if (custRes.success) setCustomers(custRes.data);
-      if (zonesRes.success) setZones(zonesRes.data);
-      if (areasRes.success) setAreas(areasRes.data);
-      if (agentsRes.success) setAgents(agentsRes.data);
       if (configRes?.success && configRes.geoapifyApiKey) setGeoapifyKey(configRes.geoapifyApiKey);
     } catch (err) {
       console.error("Error loading dropdown data:", err);
@@ -146,13 +136,6 @@ export default function OrdersModule({
         if (paymentFilter) {
           list = list.filter((o) => o.paymentType === paymentFilter);
         }
-        if (zoneFilter) {
-          list = list.filter(
-            (o) =>
-              o.pickupZoneId === Number(zoneFilter) ||
-              o.dropZoneId === Number(zoneFilter)
-          );
-        }
         setOrders(list);
         setTotal(res.data.total);
         setTotalPages(res.data.totalPages);
@@ -170,8 +153,6 @@ export default function OrdersModule({
     try {
       if (
         !newOrder.customerId ||
-        !newOrder.pickupAreaId ||
-        !newOrder.dropAreaId ||
         !newOrder.pickupAddress ||
         !newOrder.dropAddress ||
         !newOrder.lengthCm ||
@@ -183,26 +164,20 @@ export default function OrdersModule({
         return;
       }
 
-      if (!pickupCoords?.lat || !pickupCoords?.lng || !dropCoords?.lat || !dropCoords?.lng) {
-        setErrorMessage("Please select accurate Pickup and Drop addresses from map suggestions.");
-        return;
-      }
-
       const payload = {
         customerId: Number(newOrder.customerId),
-        pickupAreaId: Number(newOrder.pickupAreaId),
-        dropAreaId: Number(newOrder.dropAreaId),
         pickupAddress: newOrder.pickupAddress,
         dropAddress: newOrder.dropAddress,
-        pickupLat: pickupCoords.lat,
-        pickupLng: pickupCoords.lng,
-        dropLat: dropCoords.lat,
-        dropLng: dropCoords.lng,
+        pickupLat: pickupCoords?.lat,
+        pickupLng: pickupCoords?.lng,
+        dropLat: dropCoords?.lat,
+        dropLng: dropCoords?.lng,
         lengthCm: Number(newOrder.lengthCm),
         widthCm: Number(newOrder.widthCm),
         heightCm: Number(newOrder.heightCm),
         actualWeight: Number(newOrder.actualWeight),
         orderType: newOrder.orderType,
+        objectType: newOrder.objectType,
         paymentType: newOrder.paymentType,
         ...(newOrder.customDeliveryCharge !== ""
           ? { customDeliveryCharge: Number(newOrder.customDeliveryCharge) }
@@ -222,8 +197,6 @@ export default function OrdersModule({
         setVisionResult(null);
         setNewOrder({
           customerId: "",
-          pickupAreaId: "",
-          dropAreaId: "",
           pickupAddress: "",
           dropAddress: "",
           lengthCm: "",
@@ -231,6 +204,7 @@ export default function OrdersModule({
           heightCm: "",
           actualWeight: "",
           orderType: "B2C",
+          objectType: "Other",
           paymentType: "PREPAID",
           customDeliveryCharge: "",
           customCodCharge: "",
@@ -290,27 +264,26 @@ export default function OrdersModule({
       widthCm: String(data.widthCm),
       heightCm: String(data.heightCm),
       actualWeight: prev.actualWeight || String(data.estimatedWeightKg),
+      objectType: data.objectType || prev.objectType,
     }));
   };
 
   const handleCalculateAdminQuote = async () => {
     setErrorMessage("");
     if (
-      !newOrder.pickupAreaId ||
-      !newOrder.dropAreaId ||
+      !newOrder.pickupAddress.trim() ||
+      !newOrder.dropAddress.trim() ||
       !newOrder.lengthCm ||
       !newOrder.widthCm ||
       !newOrder.heightCm ||
       !newOrder.actualWeight
     ) {
-      setErrorMessage("Select pickup/drop areas and parcel dimensions/weight to compute AI quote.");
+      setErrorMessage("Enter pickup/drop addresses and parcel dimensions/weight to compute automated quote.");
       return;
     }
     try {
       setEstimatingQuote(true);
       const res = await api.estimateOrderCharges({
-        pickupAreaId: Number(newOrder.pickupAreaId),
-        dropAreaId: Number(newOrder.dropAreaId),
         pickupAddress: newOrder.pickupAddress,
         dropAddress: newOrder.dropAddress,
         pickupLat: pickupCoords?.lat,
@@ -322,6 +295,7 @@ export default function OrdersModule({
         heightCm: Number(newOrder.heightCm),
         actualWeight: Number(newOrder.actualWeight),
         orderType: newOrder.orderType,
+        objectType: newOrder.objectType,
         paymentType: newOrder.paymentType,
       });
       if (res.success && res.data) {
@@ -333,7 +307,7 @@ export default function OrdersModule({
         }));
       }
     } catch (err) {
-      setErrorMessage(err.message || "Failed to calculate AI quote.");
+      setErrorMessage(err.message || "Failed to calculate automated quote.");
     } finally {
       setEstimatingQuote(false);
     }
@@ -366,40 +340,6 @@ export default function OrdersModule({
       }
     } catch (err) {
       alert(err.message || "Error updating order price.");
-    }
-  };
-
-  const handleAssignAgent = async (e) => {
-    e.preventDefault();
-    try {
-      if (!selectedAgentId) return;
-      const res = await api.assignAgent(selectedOrder.id, Number(selectedAgentId));
-      if (res.success) {
-        setAssignAgentOpen(false);
-        loadOrders();
-        // Update detail overlay if open
-        if (detailsOpen && selectedOrder?.id === res.data.id) {
-          viewDetails(res.data.id);
-        }
-      }
-    } catch (err) {
-      alert(err.message || "Error assigning agent.");
-    }
-  };
-
-  const handleAutoAssign = async () => {
-    try {
-      const res = await api.assignAgent(selectedOrder.id, "auto");
-      if (res.success) {
-        setAssignAgentOpen(false);
-        loadOrders();
-        // Update detail overlay if open
-        if (detailsOpen && selectedOrder?.id === res.data.id) {
-          viewDetails(res.data.id);
-        }
-      }
-    } catch (err) {
-      alert(err.message || "Error auto-assigning agent.");
     }
   };
 
@@ -545,22 +485,6 @@ export default function OrdersModule({
                 </option>
               ))}
             </select>
-
-            <select
-              className="filter-select"
-              value={zoneFilter}
-              onChange={(e) => {
-                setZoneFilter(e.target.value);
-                setPage(1);
-              }}
-            >
-              <option value="">All Zones</option>
-              {zones.map((z) => (
-                <option key={z.id} value={z.id}>
-                  {z.name}
-                </option>
-              ))}
-            </select>
           </div>
 
           <div className="pagination-info" style={{ fontWeight: "600" }}>
@@ -585,8 +509,8 @@ export default function OrdersModule({
                   <th>Order ID</th>
                   <th>Actions</th>
                   <th>Customer Name</th>
-                  <th>Pickup Hub</th>
-                  <th>Drop Hub</th>
+                  <th>Pickup Address</th>
+                  <th>Drop Address</th>
                   <th>Segment</th>
                   <th>Payment</th>
                   <th>Assigned Driver</th>
@@ -621,7 +545,6 @@ export default function OrdersModule({
                           title="Reassign Driver"
                           onClick={() => {
                             setSelectedOrder(order);
-                            setSelectedAgentId(order.assignedAgentId || "");
                             setAssignAgentOpen(true);
                           }}
                         >
@@ -652,8 +575,12 @@ export default function OrdersModule({
                         ? `${order.customer.firstName} ${order.customer.lastName}`
                         : "System User"}
                     </td>
-                    <td>{order.pickupZone?.name || `Zone ${order.pickupZoneId}`}</td>
-                    <td>{order.dropZone?.name || `Zone ${order.dropZoneId}`}</td>
+                    <td style={{ maxWidth: "180px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {order.pickupAddressLine}
+                    </td>
+                    <td style={{ maxWidth: "180px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {order.dropAddressLine}
+                    </td>
                     <td style={{ fontWeight: "600" }}>{order.orderType}</td>
                     <td>
                       <span
@@ -677,7 +604,6 @@ export default function OrdersModule({
                           style={{ padding: "4px 8px", fontSize: "0.75rem" }}
                           onClick={() => {
                             setSelectedOrder(order);
-                            setSelectedAgentId(order.assignedAgentId || "");
                             setAssignAgentOpen(true);
                           }}
                         >
@@ -807,11 +733,11 @@ export default function OrdersModule({
                 <div style={{ display: "flex", flexDirection: "column", gap: "10px", fontSize: "0.8rem" }}>
                   <div>
                     <span style={{ fontWeight: "700", color: "var(--status-out-for-delivery-text)" }}>PICKUP:</span>{" "}
-                    {selectedOrder.pickupAddressLine} (Pincode: {selectedOrder.pickupPincode}, Hub: {selectedOrder.pickupZone?.name})
+                    {selectedOrder.pickupAddressLine} (Pincode: {selectedOrder.pickupPincode})
                   </div>
                   <div style={{ borderTop: "1px solid var(--border)", paddingTop: "8px" }}>
                     <span style={{ fontWeight: "700", color: "var(--status-failed-text)" }}>DROP:</span>{" "}
-                    {selectedOrder.dropAddressLine} (Pincode: {selectedOrder.dropPincode}, Hub: {selectedOrder.dropZone?.name})
+                    {selectedOrder.dropAddressLine} (Pincode: {selectedOrder.dropPincode})
                   </div>
                 </div>
               </div>
@@ -916,6 +842,61 @@ export default function OrdersModule({
                   <p style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>No tracking updates found.</p>
                 )}
               </div>
+
+              {/* Assignment Audit History */}
+              <div style={{ marginTop: "24px" }}>
+                <h4 style={{ fontSize: "0.85rem", fontWeight: "800", marginBottom: "12px" }}>
+                  Agent Assignment History
+                </h4>
+                {selectedOrder.assignmentHistory && selectedOrder.assignmentHistory.length > 0 ? (
+                  <div style={{ display: "grid", gap: "8px" }}>
+                    {selectedOrder.assignmentHistory.map((entry) => (
+                      <div
+                        key={entry.id}
+                        style={{
+                          border: "1px solid var(--border)",
+                          borderRadius: "var(--radius-sm)",
+                          padding: "10px 12px",
+                          backgroundColor: "var(--bg-app)",
+                          fontSize: "0.75rem",
+                        }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", fontWeight: "700" }}>
+                          <span>
+                            {entry.agent
+                              ? `${entry.agent.firstName} ${entry.agent.lastName}`
+                              : `Agent #${entry.agentId}`}{" "}
+                            ({entry.assignmentMode}
+                            {entry.score != null ? ` • Score ${Number(entry.score).toFixed(1)}/100` : ""})
+                          </span>
+                          <span style={{ color: "var(--text-muted)", fontWeight: "500" }}>
+                            {new Date(entry.createdAt).toLocaleString()}
+                          </span>
+                        </div>
+                        {entry.overrideReason && (
+                          <p style={{ color: "#b45309", marginTop: "4px", fontWeight: "600" }}>
+                            Override reason: {entry.overrideReason}
+                          </p>
+                        )}
+                        {Array.isArray(entry.selectionReasons) && entry.selectionReasons.length > 0 && (
+                          <p style={{ color: "var(--text-secondary)", marginTop: "4px" }}>
+                            {entry.selectionReasons.join(" • ")}
+                          </p>
+                        )}
+                        {entry.assignedBy && (
+                          <div style={{ color: "var(--text-muted)", marginTop: "4px" }}>
+                            By {entry.assignedBy.firstName} {entry.assignedBy.lastName}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>
+                    No assignment history recorded yet.
+                  </p>
+                )}
+              </div>
             </div>
 
             <div className="modal-footer">
@@ -927,75 +908,18 @@ export default function OrdersModule({
         </div>
       )}
 
-      {/* Assign Agent Modal */}
-      {assignAgentOpen && selectedOrder && (
-        <div className="modal-backdrop" onClick={() => setAssignAgentOpen(false)}>
-          <form
-            onSubmit={handleAssignAgent}
-            className="modal-content"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="modal-header">
-              <span className="modal-title">Assign Agent - {selectedOrder.orderNumber}</span>
-              <button
-                type="button"
-                className="btn btn-secondary btn-icon"
-                onClick={() => setAssignAgentOpen(false)}
-              >
-                ✕
-              </button>
-            </div>
-            <div className="modal-body">
-              <div className="form-group">
-                <label className="form-label">Available Fleet Agents</label>
-                <select
-                  className="form-input"
-                  value={selectedAgentId}
-                  onChange={(e) => setSelectedAgentId(e.target.value)}
-                  required
-                >
-                  <option value="">-- Choose Agent --</option>
-                  {agents.map((agent) => (
-                    <option
-                      key={agent.id}
-                      value={agent.id}
-                      disabled={!agent.agentProfile?.availability}
-                    >
-                      {agent.firstName} {agent.lastName} (Phone: {agent.phone})
-                      {!agent.agentProfile?.availability ? " - Busy/Offline" : ""}
-                    </option>
-                  ))}
-                </select>
-                <p style={{ fontSize: "0.7rem", color: "var(--text-muted)", marginTop: "6px" }}>
-                  Only available agents are eligible for instant courier dispatches.
-                </p>
-              </div>
-            </div>
-            <div className="modal-footer" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <button
-                type="button"
-                className="btn"
-                style={{ backgroundColor: "var(--primary-light)", color: "var(--primary)", fontWeight: "700" }}
-                onClick={handleAutoAssign}
-              >
-                Auto-Assign Agent
-              </button>
-              <div style={{ display: "flex", gap: "8px" }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setAssignAgentOpen(false)}
-                >
-                  Cancel
-                </button>
-                <button type="submit" className="btn btn-primary" disabled={!selectedAgentId}>
-                  Assign Driver
-                </button>
-              </div>
-            </div>
-          </form>
-        </div>
-      )}
+      {/* Intelligent Assign Agent Modal */}
+      <AssignAgentModal
+        isOpen={assignAgentOpen && Boolean(selectedOrder)}
+        order={selectedOrder}
+        onClose={() => setAssignAgentOpen(false)}
+        onAssigned={(updatedOrder) => {
+          loadOrders();
+          if (detailsOpen && selectedOrder?.id === updatedOrder?.id) {
+            viewDetails(updatedOrder.id);
+          }
+        }}
+      />
 
       {/* Status Override Modal */}
       {statusOverrideOpen && selectedOrder && (
@@ -1099,46 +1023,11 @@ export default function OrdersModule({
                   </select>
                 </div>
 
-                <div className="form-group row">
-                  <div>
-                    <label className="form-label">Pickup Hub Area *</label>
-                    <select
-                      className="form-input"
-                      value={newOrder.pickupAreaId}
-                      onChange={(e) => setNewOrder({ ...newOrder, pickupAreaId: e.target.value })}
-                      required
-                    >
-                      <option value="">-- Choose Area --</option>
-                      {areas.map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.name} ({a.pincode})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="form-label">Drop Hub Area *</label>
-                    <select
-                      className="form-input"
-                      value={newOrder.dropAreaId}
-                      onChange={(e) => setNewOrder({ ...newOrder, dropAreaId: e.target.value })}
-                      required
-                    >
-                      <option value="">-- Choose Area --</option>
-                      {areas.map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.name} ({a.pincode})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
                 <div className="form-group" style={{ position: "relative" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
-                    <label className="form-label" style={{ marginBottom: 0 }}>Detailed Pickup Address *</label>
-                    <span style={{ fontSize: "0.7rem", fontWeight: "700", color: pickupCoords?.lat ? "var(--status-delivered)" : "var(--status-pending)" }}>
-                      {pickupCoords?.lat ? "✓ Verified on Map" : "Pick from map suggestions"}
+                    <label className="form-label" style={{ marginBottom: 0 }}>Pickup Address *</label>
+                    <span style={{ fontSize: "0.7rem", fontWeight: "700", color: pickupCoords?.lat ? "var(--status-delivered)" : "var(--text-muted)" }}>
+                      {pickupCoords?.lat ? "✓ Map Coordinates Set" : "Optional: pick map suggestion"}
                     </span>
                   </div>
                   <input
@@ -1324,11 +1213,26 @@ export default function OrdersModule({
                   </div>
                 </div>
 
-                {/* AI Pricing Preview + Admin Editable Override */}
+                <div className="form-group">
+                  <label className="form-label">Object Type (Category Base Price) *</label>
+                  <select
+                    className="form-input"
+                    value={newOrder.objectType}
+                    onChange={(e) => setNewOrder({ ...newOrder, objectType: e.target.value })}
+                  >
+                    {OBJECT_TYPE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label} (₹{opt.basePrice})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Automated Pricing Preview + Admin Editable Override */}
                 <div style={{ padding: "14px", border: "1px solid var(--border)", borderRadius: "var(--radius-md)", backgroundColor: "var(--bg-app)", marginTop: "8px" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px", gap: "8px" }}>
                     <span style={{ fontSize: "0.8rem", fontWeight: "800", display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                      <Sparkles size={15} className="text-primary" /> AI Pricing & Admin Override
+                      <Sparkles size={15} className="text-primary" /> Automated Pricing & Override
                     </span>
                     <button
                       type="button"
@@ -1337,15 +1241,18 @@ export default function OrdersModule({
                       onClick={handleCalculateAdminQuote}
                       disabled={estimatingQuote}
                     >
-                      {estimatingQuote ? "Evaluating..." : "Get AI Quote"}
+                      {estimatingQuote ? "Evaluating..." : "Calculate Automated Quote"}
                     </button>
                   </div>
 
                   {adminQuote?.aiPricing && (
                     <div style={{ fontSize: "0.72rem", marginBottom: "10px", padding: "8px 10px", borderRadius: "var(--radius-sm)", backgroundColor: "var(--surface)", border: "1px solid var(--border)" }}>
                       <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "4px" }}>
-                        <strong>{adminQuote.aiPricing.mode} ({adminQuote.aiPricing.telemetry?.distanceKm} km, {adminQuote.aiPricing.telemetry?.trafficLevel} traffic)</strong>
+                        <strong>{adminQuote.objectType || newOrder.objectType} • {adminQuote.aiPricing.telemetry?.distanceKm} km ({adminQuote.aiPricing.telemetry?.trafficLevel} traffic)</strong>
                         <span style={{ color: "var(--primary)", fontWeight: "700" }}>Suggested: ₹{adminQuote.totalAmount}</span>
+                      </div>
+                      <div style={{ color: "var(--text-secondary)", marginBottom: "4px" }}>
+                        Category ₹{adminQuote.categoryBasePrice ?? adminQuote.aiPricing.categoryBasePrice} + Predicted ₹{adminQuote.predictedCost ?? adminQuote.aiPricing.predictedCost} + Distance ₹{adminQuote.distanceCharge ?? adminQuote.aiPricing.distanceCharge}
                       </div>
                       <div style={{ color: "var(--text-muted)", fontStyle: "italic" }}>{adminQuote.aiPricing.reasoningSummary}</div>
                     </div>
@@ -1359,7 +1266,7 @@ export default function OrdersModule({
                         step="0.01"
                         min="0"
                         className="form-input"
-                        placeholder="Auto AI Price if blank"
+                        placeholder="Auto-Calculated if blank"
                         value={newOrder.customDeliveryCharge}
                         onChange={(e) => setNewOrder({ ...newOrder, customDeliveryCharge: e.target.value })}
                       />
@@ -1371,7 +1278,7 @@ export default function OrdersModule({
                         step="0.01"
                         min="0"
                         className="form-input"
-                        placeholder="Auto AI Policy if blank"
+                        placeholder="Auto Policy Fee if blank"
                         value={newOrder.customCodCharge}
                         onChange={(e) => setNewOrder({ ...newOrder, customCodCharge: e.target.value })}
                       />
@@ -1549,8 +1456,8 @@ export default function OrdersModule({
                       Routing & Specifications
                     </h4>
                     <div style={{ fontSize: "0.75rem", display: "flex", flexDirection: "column", gap: "8px" }}>
-                      <div><strong>Pickup Location:</strong> {selectedOrder.pickupAddressLine} (Zone: {selectedOrder.pickupZone?.name})</div>
-                      <div><strong>Delivery Location:</strong> {selectedOrder.dropAddressLine} (Zone: {selectedOrder.dropZone?.name})</div>
+                      <div><strong>Pickup Location:</strong> {selectedOrder.pickupAddressLine}</div>
+                      <div><strong>Delivery Location:</strong> {selectedOrder.dropAddressLine}</div>
                       <div style={{ borderTop: "1px solid var(--border)", paddingTop: "8px", display: "flex", justifyContent: "space-between" }}>
                         <span>Billable Weight:</span>
                         <strong>{Number(selectedOrder.billableWeight).toFixed(2)} KG</strong>

@@ -51,7 +51,7 @@ export default function AdminCODModule({ theme }) {
       if (res.success && res.data) {
         setPolicy(res.data);
         setCodInput(String(res.data.defaultCodCharge));
-        Alert.alert("Updated", "Global COD Surcharge saved in AI Pricing Policy.");
+        Alert.alert("Updated", "Global COD Surcharge saved in Automated Pricing Policy.");
       }
     } catch (err) {
       setErrorMessage(err.message || "Failed to update COD Charge.");
@@ -67,7 +67,7 @@ export default function AdminCODModule({ theme }) {
           COD Surcharges Configuration
         </Text>
         <Text style={[styles.pageSub, { color: theme.textMuted }]}>
-          Configure Cash on Delivery handling fees in the AI Pricing Policy
+          Configure Cash on Delivery handling fees in the Automated Pricing Policy
         </Text>
       </View>
 

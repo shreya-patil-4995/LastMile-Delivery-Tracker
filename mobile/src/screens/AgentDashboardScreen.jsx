@@ -35,34 +35,16 @@ import {
   LocateFixed,
 } from "lucide-react-native";
 import { io } from "socket.io-client";
-import { api, getSocketUrl } from "../utils/api";
+import {
+  api,
+  getSocketUrl,
+  isTransientNetworkError,
+  startForegroundPolling,
+} from "../utils/api";
 import { getCurrentGpsCoordinates, watchGpsPosition } from "../utils/location";
 import SidebarDrawer from "../components/SidebarDrawer";
 import StatusBadge from "../components/StatusBadge";
 import LeafletMapView from "../components/LeafletMapView";
-
-const ZONE_COORDS = {
-  Hinjewadi: [18.59, 73.74],
-  Wakad: [18.59, 73.79],
-  "Pimpri-Chinchwad": [18.63, 73.79],
-  Bhosari: [18.63, 73.84],
-  Bavdhan: [18.53, 73.74],
-  Baner: [18.55, 73.79],
-  Pashan: [18.52, 73.79],
-  Aundh: [18.57, 73.82],
-  Kothrud: [18.49, 73.79],
-  Warje: [18.46, 73.76],
-  "Sinhagad Road": [18.46, 73.82],
-  Shivajinagar: [18.52, 73.84],
-  Swargate: [18.49, 73.84],
-  Katraj: [18.46, 73.86],
-  Yerwada: [18.57, 73.88],
-  Camp: [18.51, 73.88],
-  "Kalyani Nagar": [18.55, 73.91],
-  "Viman Nagar": [18.6, 73.92],
-  Kharadi: [18.58, 73.96],
-  Hadapsar: [18.49, 73.94],
-};
 
 const FAILURE_REASONS = [
   "Customer Not Available",
@@ -76,8 +58,14 @@ const FAILURE_REASONS = [
 ];
 
 function buildAgentRouteMapHtml(order, geoapifyKey, initialGps) {
-  const pCoords = ZONE_COORDS[order.pickupZone?.name] || [18.52, 73.85];
-  const dCoords = ZONE_COORDS[order.dropZone?.name] || [18.53, 73.86];
+  const pCoords = [
+    Number.isFinite(Number(order.pickupLat)) ? Number(order.pickupLat) : 18.52,
+    Number.isFinite(Number(order.pickupLng)) ? Number(order.pickupLng) : 73.85,
+  ];
+  const dCoords = [
+    Number.isFinite(Number(order.dropLat)) ? Number(order.dropLat) : 18.53,
+    Number.isFinite(Number(order.dropLng)) ? Number(order.dropLng) : 73.86,
+  ];
   const agentCoords = initialGps
     ? [initialGps.latitude, initialGps.longitude]
     : [(pCoords[0] + dCoords[0]) / 2, (pCoords[1] + dCoords[1]) / 2];
@@ -227,7 +215,9 @@ export default function AgentDashboardScreen({
       if (ordersRes.success) setOrders(ordersRes.data || []);
       if (notificationsRes.success) setNotifications(notificationsRes.data || []);
     } catch (err) {
-      console.error("Error loading agent dashboard:", err);
+      if (!isTransientNetworkError(err)) {
+        console.error("Error loading agent dashboard:", err);
+      }
     } finally {
       setRefreshing(false);
     }
@@ -242,19 +232,20 @@ export default function AgentDashboardScreen({
           setGeoapifyKey(res.geoapifyApiKey);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
 
-    const interval = setInterval(() => loadDashboardData(), 30000);
+    const stopPolling = startForegroundPolling(() => loadDashboardData(), 30000);
     let socket;
     try {
       socket = io(getSocketUrl(), { transports: ["websocket", "polling"] });
       socket.on("order:status", () => loadDashboardData());
+      socket.on("order:assigned", () => loadDashboardData());
       socket.on("order:created", () => loadDashboardData());
     } catch (e) {
       console.error("Agent socket error:", e);
     }
     return () => {
-      clearInterval(interval);
+      stopPolling();
       if (socket) socket.disconnect();
     };
   }, [loadDashboardData]);
@@ -270,13 +261,18 @@ export default function AgentDashboardScreen({
     if (!profile?.agentProfile) return;
     const nextAvailability = !profile.agentProfile.availability;
     try {
-      const res = await api.updateAgentAvailability(nextAvailability);
+      let coords = null;
+      if (nextAvailability) {
+        coords = await getCurrentGpsCoordinates().catch(() => null);
+      }
+      const res = await api.updateAgentAvailability(nextAvailability, coords);
       if (res.success) {
         setProfile((prev) => ({
           ...prev,
           agentProfile: {
             ...prev.agentProfile,
             availability: nextAvailability,
+            location: res.data?.location || prev.agentProfile.location,
           },
         }));
       }
@@ -443,7 +439,7 @@ export default function AgentDashboardScreen({
           firstFix.longitude,
           selectedOrderIdRef.current
         )
-        .catch(() => {});
+        .catch(() => { });
     } catch (err) {
       console.warn("Initial GPS fix error:", err?.message || err);
       setGpsStatus("denied");
@@ -464,14 +460,29 @@ export default function AgentDashboardScreen({
                 coords.longitude,
                 selectedOrderIdRef.current
               )
-              .catch(() => {});
+              .catch(() => { });
           }
         },
-        () => {}
+        () => { }
       );
     } catch {
       return null;
     }
+  }, []);
+
+  useEffect(() => {
+    getCurrentGpsCoordinates()
+      .then((firstFix) => {
+        setAgentGps(firstFix);
+        setGpsStatus("active");
+        lastGpsPushRef.current = Date.now();
+        return api.updateAgentLocation(
+          firstFix.latitude,
+          firstFix.longitude,
+          selectedOrderIdRef.current
+        );
+      })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -496,7 +507,7 @@ export default function AgentDashboardScreen({
   const mapHtml = useMemo(() => {
     if (!selectedOrder) return "";
     return buildAgentRouteMapHtml(selectedOrder, geoapifyKey, agentGps);
-  }, [selectedOrder?.id, selectedOrder?.pickupZone?.name, selectedOrder?.dropZone?.name, geoapifyKey]);
+  }, [selectedOrder?.id, selectedOrder?.pickupLat, selectedOrder?.pickupLng, selectedOrder?.dropLat, selectedOrder?.dropLng, geoapifyKey]);
 
   const liveMapMessage = useMemo(() => {
     if (!agentGps) return null;
@@ -550,7 +561,7 @@ export default function AgentDashboardScreen({
                 {profile ? `${profile.firstName} ${profile.lastName}` : "Driver Agent"}
               </Text>
               <Text style={[styles.zoneSub, { color: theme.textMuted }]} numberOfLines={1}>
-                {profile?.agentProfile?.currentZone?.name || "Assigned Driver"}
+                Assigned Driver
               </Text>
             </View>
             <View
@@ -612,7 +623,7 @@ export default function AgentDashboardScreen({
               <View style={styles.metaInline}>
                 <MapPin size={12} color={theme.textMuted} />
                 <Text style={[styles.metaText, { color: theme.textMuted }]}>
-                  Hub: {profile?.agentProfile?.currentZone?.name || "Unassigned"}
+                  {profile?.agentProfile?.vehicleType || "Courier"} ({profile?.agentProfile?.vehicleNumber || "Active"})
                 </Text>
               </View>
             </View>
@@ -754,8 +765,8 @@ export default function AgentDashboardScreen({
                         {o.customer?.firstName} {o.customer?.lastName}
                       </Text>
                       <Text style={[styles.infoLine, { color: theme.textSecondary }]}>
-                        <Text style={{ fontWeight: "700" }}>Pickup Hub: </Text>
-                        {o.pickupZone?.name || "Warehouse"}
+                        <Text style={{ fontWeight: "700" }}>Pickup Address: </Text>
+                        {o.pickupAddressLine}
                       </Text>
                       <Text style={[styles.infoLine, { color: theme.textSecondary }]}>
                         <Text style={{ fontWeight: "700" }}>Drop Address: </Text>
@@ -857,13 +868,13 @@ export default function AgentDashboardScreen({
               <View style={[styles.dashedDivider, { borderTopColor: theme.border }]}>
                 <View style={{ marginBottom: 10 }}>
                   <Text style={[styles.microLabel, { color: theme.textMuted }]}>
-                    PICKUP DEPOT LOCATION
+                    PICKUP LOCATION
                   </Text>
                   <Text style={[styles.boldVal, { color: theme.primary }]}>
-                    {selectedOrder.pickupZone?.name} Logistics Hub
+                    {selectedOrder.pickupAddressLine}
                   </Text>
                   <Text style={{ fontSize: 12, color: theme.textSecondary }}>
-                    {selectedOrder.pickupAddressLine}
+                    Pincode: {selectedOrder.pickupPincode}
                   </Text>
                 </View>
                 <View>
@@ -1020,8 +1031,8 @@ export default function AgentDashboardScreen({
                     {gpsStatus === "active" && agentGps
                       ? `GPS LIVE (${agentGps.latitude.toFixed(4)}, ${agentGps.longitude.toFixed(4)})`
                       : gpsStatus === "denied"
-                      ? "ENABLE GPS"
-                      : "LOCATING..."}
+                        ? "ENABLE GPS"
+                        : "LOCATING..."}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -1302,8 +1313,8 @@ export default function AgentDashboardScreen({
                   theme={theme}
                 />
                 <ProfileField
-                  label="LOGISTICS ZONE"
-                  value={profile.agentProfile?.currentZone?.name || "Unassigned"}
+                  label="AVAILABILITY"
+                  value={profile.agentProfile?.availability ? "Online" : "Offline"}
                   theme={theme}
                 />
               </View>

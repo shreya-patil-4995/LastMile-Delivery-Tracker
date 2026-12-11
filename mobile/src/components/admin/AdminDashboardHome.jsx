@@ -29,7 +29,7 @@ export default function AdminDashboardHome({
   setActiveModule,
   onCreateOrder,
   onAddAgent,
-  onCreateZone,
+  onLiveMap,
   onAddRate,
   onViewFailed,
   refreshTrigger,
@@ -349,19 +349,21 @@ export default function AdminDashboardHome({
           <Plus size={14} color={theme.textSecondary} />
           <Text style={[styles.quickBtnText, { color: theme.textSecondary }]}>Add Agent</Text>
         </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.quickBtn, { backgroundColor: theme.bgCard, borderColor: theme.border }]}
-          onPress={onCreateZone}
-        >
-          <Plus size={14} color={theme.textSecondary} />
-          <Text style={[styles.quickBtnText, { color: theme.textSecondary }]}>Create Zone</Text>
-        </TouchableOpacity>
+        {!!onLiveMap && (
+          <TouchableOpacity
+            style={[styles.quickBtn, { backgroundColor: theme.bgCard, borderColor: theme.border }]}
+            onPress={onLiveMap}
+          >
+            <Plus size={14} color={theme.textSecondary} />
+            <Text style={[styles.quickBtnText, { color: theme.textSecondary }]}>Live Map</Text>
+          </TouchableOpacity>
+        )}
         <TouchableOpacity
           style={[styles.quickBtn, { backgroundColor: theme.bgCard, borderColor: theme.border }]}
           onPress={onAddRate}
         >
           <Plus size={14} color={theme.textSecondary} />
-          <Text style={[styles.quickBtnText, { color: theme.textSecondary }]}>AI Pricing</Text>
+          <Text style={[styles.quickBtnText, { color: theme.textSecondary }]}>Pricing Policy</Text>
         </TouchableOpacity>
         <TouchableOpacity
           style={[styles.quickBtn, { backgroundColor: theme.bgCard, borderColor: theme.border }]}

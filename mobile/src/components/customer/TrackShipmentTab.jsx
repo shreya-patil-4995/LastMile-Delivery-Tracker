@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import {
   View,
   Text,
+  TextInput,
   TouchableOpacity,
   StyleSheet,
   ScrollView,
@@ -15,6 +16,7 @@ import {
   ArrowLeft,
   LocateFixed,
   MapPin,
+  Star,
 } from "lucide-react-native";
 import StatusBadge from "../StatusBadge";
 import LeafletMapView from "../LeafletMapView";
@@ -112,6 +114,9 @@ export default function TrackShipmentTab({
   const [showLiveMap, setShowLiveMap] = useState(false);
   const [customerGps, setCustomerGps] = useState(null);
   const [locatingCustomer, setLocatingCustomer] = useState(false);
+  const [ratingDraft, setRatingDraft] = useState(5);
+  const [feedbackDraft, setFeedbackDraft] = useState("");
+  const [submittingFeedback, setSubmittingFeedback] = useState(false);
 
   const cachedOrder = customerOrders.find((o) => o.id === selectedOrderId);
   const activeOrder = detailedOrder || cachedOrder;
@@ -152,7 +157,32 @@ export default function TrackShipmentTab({
     }
   };
 
+  const handleSubmitFeedback = async () => {
+    if (!activeOrder?.id) return;
+    try {
+      setSubmittingFeedback(true);
+      const res = await api.submitOrderFeedback(
+        activeOrder.id,
+        ratingDraft,
+        feedbackDraft
+      );
+      if (res.success) {
+        const refreshed = await api.getOrderById(activeOrder.id);
+        if (refreshed.success && refreshed.data) {
+          setDetailedOrder(refreshed.data);
+        }
+        Alert.alert("Thank You", "Your delivery rating has been saved.");
+      }
+    } catch (err) {
+      Alert.alert("Error", err.message || "Could not submit delivery rating.");
+    } finally {
+      setSubmittingFeedback(false);
+    }
+  };
+
   useEffect(() => {
+    setRatingDraft(5);
+    setFeedbackDraft("");
     if (!selectedOrderId) {
       setDetailedOrder(null);
       return;
@@ -615,6 +645,94 @@ export default function TrackShipmentTab({
             </Text>
           )}
         </View>
+
+        {order.status === "DELIVERED" && (
+          <View style={{ borderTopWidth: 1, borderTopColor: theme.border, paddingTop: 14, gap: 10 }}>
+            <Text style={[styles.sectionTitle, { color: theme.textMuted, marginBottom: 0 }]}>
+              DELIVERY RATING & FEEDBACK
+            </Text>
+            {order.customerRating != null ? (
+              <View
+                style={{
+                  padding: 12,
+                  borderRadius: 6,
+                  borderWidth: 1,
+                  borderColor: theme.border,
+                  backgroundColor: theme.bgApp,
+                  gap: 6,
+                }}
+              >
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <Star
+                      key={star}
+                      size={16}
+                      color={star <= order.customerRating ? "#f59e0b" : theme.textMuted}
+                      fill={star <= order.customerRating ? "#f59e0b" : "transparent"}
+                    />
+                  ))}
+                  <Text style={{ fontSize: 12, fontWeight: "700", color: theme.textPrimary, marginLeft: 6 }}>
+                    {order.customerRating}/5
+                  </Text>
+                </View>
+                {!!order.customerFeedback && (
+                  <Text style={{ fontSize: 12, color: theme.textSecondary }}>
+                    "{order.customerFeedback}"
+                  </Text>
+                )}
+              </View>
+            ) : (
+              <View style={{ gap: 10 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <TouchableOpacity key={star} onPress={() => setRatingDraft(star)}>
+                      <Star
+                        size={24}
+                        color={star <= ratingDraft ? "#f59e0b" : theme.textMuted}
+                        fill={star <= ratingDraft ? "#f59e0b" : "transparent"}
+                      />
+                    </TouchableOpacity>
+                  ))}
+                  <Text style={{ fontSize: 12, fontWeight: "700", color: theme.textPrimary, marginLeft: 4 }}>
+                    {ratingDraft}/5
+                  </Text>
+                </View>
+                <TextInput
+                  style={{
+                    borderWidth: 1,
+                    borderColor: theme.border,
+                    backgroundColor: theme.bgApp,
+                    color: theme.textPrimary,
+                    borderRadius: 6,
+                    paddingHorizontal: 10,
+                    paddingVertical: 8,
+                    fontSize: 12,
+                  }}
+                  placeholder="Share delivery feedback (optional)"
+                  placeholderTextColor={theme.textMuted}
+                  value={feedbackDraft}
+                  onChangeText={setFeedbackDraft}
+                />
+                <TouchableOpacity
+                  disabled={submittingFeedback}
+                  onPress={handleSubmitFeedback}
+                  style={{
+                    alignSelf: "flex-start",
+                    backgroundColor: theme.primary,
+                    paddingHorizontal: 14,
+                    paddingVertical: 8,
+                    borderRadius: 6,
+                    opacity: submittingFeedback ? 0.6 : 1,
+                  }}
+                >
+                  <Text style={{ color: theme.textActiveItem, fontWeight: "700", fontSize: 12 }}>
+                    {submittingFeedback ? "Submitting..." : "Submit Rating"}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
+          </View>
+        )}
       </View>
     </View>
   );

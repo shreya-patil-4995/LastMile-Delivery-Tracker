@@ -199,7 +199,7 @@ export default function LiveCameraDimensionScanner({ isOpen, onClose, onDetected
           if (lockCountRef.current >= 4) {
             detectingRef.current = true;
             setIsPredicting(true);
-            setStatusText("Locked! Detecting dimensions via Gemini Vision...");
+            setStatusText("Locked! Measuring dimensions automatically...");
 
             try {
               const snap = captureSnapshot(video);
@@ -408,7 +408,7 @@ export default function LiveCameraDimensionScanner({ isOpen, onClose, onDetected
                   )}
                   <span style={{ flex: 1 }}>{statusText}</span>
                   <span style={{ fontSize: "0.7rem", color: "#93c5fd", fontWeight: "800" }}>
-                    {isPredicting ? "AI..." : `${metrics.lockPct}%`}
+                    {isPredicting ? "Auto..." : `${metrics.lockPct}%`}
                   </span>
                 </div>
               </div>

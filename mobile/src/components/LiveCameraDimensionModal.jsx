@@ -361,7 +361,7 @@ export default function LiveCameraDimensionModal({
                       {statusText}
                     </Text>
                     <Text style={styles.hudPct}>
-                      {isPredicting ? "AI..." : `${lockProgress}%`}
+                      {isPredicting ? "Auto..." : `${lockProgress}%`}
                     </Text>
                   </View>
                 </View>

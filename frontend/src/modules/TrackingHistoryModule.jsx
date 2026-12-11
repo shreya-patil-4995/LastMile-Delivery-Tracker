@@ -27,387 +27,7 @@ import { createTileLayer } from "../utils/mapTiles";
 const apiBaseUrl = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
 const socketUrl = apiBaseUrl.replace("/api", "");
 
-// 20 Predefined Pune Region Polygons for Maharashtra Cities
-const PREDEFINED_POLYGONS = [
-  // --- PUNE ---
-  {
-    id: "Hinjewadi",
-    name: "Hinjewadi",
-    points: [
-      [18.610, 73.720],
-      [18.610, 73.770],
-      [18.570, 73.770],
-      [18.570, 73.720]
-    ]
-  },
-  {
-    id: "Wakad",
-    name: "Wakad",
-    points: [
-      [18.610, 73.770],
-      [18.610, 73.820],
-      [18.570, 73.820],
-      [18.570, 73.770]
-    ]
-  },
-  {
-    id: "Pimpri-Chinchwad",
-    name: "Pimpri-Chinchwad",
-    points: [
-      [18.650, 73.770],
-      [18.650, 73.820],
-      [18.610, 73.820],
-      [18.610, 73.770]
-    ]
-  },
-  {
-    id: "Bhosari",
-    name: "Bhosari",
-    points: [
-      [18.650, 73.820],
-      [18.650, 73.870],
-      [18.610, 73.870],
-      [18.610, 73.820]
-    ]
-  },
-  {
-    id: "Bavdhan",
-    name: "Bavdhan",
-    points: [
-      [18.570, 73.720],
-      [18.570, 73.770],
-      [18.490, 73.770],
-      [18.490, 73.720]
-    ]
-  },
-  {
-    id: "Baner",
-    name: "Baner",
-    points: [
-      [18.570, 73.770],
-      [18.570, 73.820],
-      [18.540, 73.820],
-      [18.540, 73.770]
-    ]
-  },
-  {
-    id: "Pashan",
-    name: "Pashan",
-    points: [
-      [18.540, 73.770],
-      [18.540, 73.820],
-      [18.510, 73.820],
-      [18.510, 73.770]
-    ]
-  },
-  {
-    id: "Aundh",
-    name: "Aundh",
-    points: [
-      [18.610, 73.820],
-      [18.610, 73.860],
-      [18.540, 73.860],
-      [18.540, 73.820]
-    ]
-  },
-  {
-    id: "Kothrud",
-    name: "Kothrud",
-    points: [
-      [18.510, 73.770],
-      [18.510, 73.820],
-      [18.480, 73.820],
-      [18.480, 73.770]
-    ]
-  },
-  {
-    id: "Warje",
-    name: "Warje",
-    points: [
-      [18.480, 73.720],
-      [18.480, 73.800],
-      [18.440, 73.800],
-      [18.440, 73.720]
-    ]
-  },
-  {
-    id: "Sinhagad Road",
-    name: "Sinhagad Road",
-    points: [
-      [18.480, 73.800],
-      [18.480, 73.840],
-      [18.440, 73.840],
-      [18.440, 73.800]
-    ]
-  },
-  {
-    id: "Shivajinagar",
-    name: "Shivajinagar",
-    points: [
-      [18.540, 73.820],
-      [18.540, 73.860],
-      [18.510, 73.860],
-      [18.510, 73.820]
-    ]
-  },
-  {
-    id: "Swargate",
-    name: "Swargate",
-    points: [
-      [18.510, 73.820],
-      [18.510, 73.860],
-      [18.480, 73.860],
-      [18.480, 73.820]
-    ]
-  },
-  {
-    id: "Katraj",
-    name: "Katraj",
-    points: [
-      [18.480, 73.840],
-      [18.480, 73.880],
-      [18.440, 73.880],
-      [18.440, 73.840]
-    ]
-  },
-  {
-    id: "Yerwada",
-    name: "Yerwada",
-    points: [
-      [18.610, 73.860],
-      [18.610, 73.900],
-      [18.540, 73.900],
-      [18.540, 73.860]
-    ]
-  },
-  {
-    id: "Camp",
-    name: "Camp",
-    points: [
-      [18.540, 73.860],
-      [18.540, 73.900],
-      [18.480, 73.900],
-      [18.480, 73.860]
-    ]
-  },
-  {
-    id: "Kalyani Nagar",
-    name: "Kalyani Nagar",
-    points: [
-      [18.580, 73.900],
-      [18.580, 73.940],
-      [18.540, 73.940],
-      [18.540, 73.900]
-    ]
-  },
-  {
-    id: "Viman Nagar",
-    name: "Viman Nagar",
-    points: [
-      [18.620, 73.900],
-      [18.620, 73.940],
-      [18.580, 73.940],
-      [18.580, 73.900]
-    ]
-  },
-  {
-    id: "Kharadi",
-    name: "Kharadi",
-    points: [
-      [18.620, 73.940],
-      [18.620, 73.980],
-      [18.540, 73.980],
-      [18.540, 73.940]
-    ]
-  },
-  {
-    id: "Hadapsar",
-    name: "Hadapsar",
-    points: [
-      [18.540, 73.900],
-      [18.540, 73.980],
-      [18.440, 73.980],
-      [18.440, 73.900]
-    ]
-  },
-  // --- MUMBAI ---
-  {
-    id: "Bandra-Khar",
-    name: "Bandra-Khar",
-    points: [
-      [19.070, 72.820],
-      [19.070, 72.850],
-      [19.040, 72.850],
-      [19.040, 72.820]
-    ]
-  },
-  {
-    id: "Andheri West",
-    name: "Andheri West",
-    points: [
-      [19.140, 72.810],
-      [19.140, 72.840],
-      [19.100, 72.840],
-      [19.100, 72.810]
-    ]
-  },
-  {
-    id: "Andheri East",
-    name: "Andheri East",
-    points: [
-      [19.140, 72.840],
-      [19.140, 72.880],
-      [19.100, 72.880],
-      [19.100, 72.840]
-    ]
-  },
-  {
-    id: "Borivali",
-    name: "Borivali",
-    points: [
-      [19.240, 72.820],
-      [19.240, 72.860],
-      [19.200, 72.860],
-      [19.200, 72.820]
-    ]
-  },
-  {
-    id: "Dadar-Prabhadevi",
-    name: "Dadar-Prabhadevi",
-    points: [
-      [19.040, 72.820],
-      [19.040, 72.850],
-      [19.000, 72.850],
-      [19.000, 72.820]
-    ]
-  },
-  {
-    id: "Colaba-Fort",
-    name: "Colaba-Fort",
-    points: [
-      [18.940, 72.800],
-      [18.940, 72.840],
-      [18.890, 72.840],
-      [18.890, 72.800]
-    ]
-  },
-  {
-    id: "Kurla-Ghatkopar",
-    name: "Kurla-Ghatkopar",
-    points: [
-      [19.100, 72.880],
-      [19.100, 72.920],
-      [19.050, 72.920],
-      [19.050, 72.880]
-    ]
-  },
-  {
-    id: "Thane West",
-    name: "Thane West",
-    points: [
-      [19.220, 72.950],
-      [19.220, 72.990],
-      [19.170, 72.990],
-      [19.170, 72.950]
-    ]
-  },
-  // --- NAGPUR ---
-  {
-    id: "Dharampeth",
-    name: "Dharampeth",
-    points: [
-      [21.150, 79.040],
-      [21.150, 79.080],
-      [21.120, 79.080],
-      [21.120, 79.040]
-    ]
-  },
-  {
-    id: "Sitabuldi-Sadar",
-    name: "Sitabuldi-Sadar",
-    points: [
-      [21.170, 79.070],
-      [21.170, 79.100],
-      [21.130, 79.100],
-      [21.130, 79.070]
-    ]
-  },
-  {
-    id: "Wardhaman Nagar",
-    name: "Wardhaman Nagar",
-    points: [
-      [21.170, 79.110],
-      [21.170, 79.150],
-      [21.130, 79.150],
-      [21.130, 79.110]
-    ]
-  },
-  {
-    id: "Pratap Nagar",
-    name: "Pratap Nagar",
-    points: [
-      [21.120, 79.040],
-      [21.120, 79.080],
-      [21.090, 79.080],
-      [21.090, 79.040]
-    ]
-  },
-  {
-    id: "Manish Nagar",
-    name: "Manish Nagar",
-    points: [
-      [21.100, 79.080],
-      [21.100, 79.120],
-      [21.070, 79.120],
-      [21.070, 79.080]
-    ]
-  },
-  // --- NASHIK ---
-  {
-    id: "Panchavati",
-    name: "Panchavati",
-    points: [
-      [20.030, 73.780],
-      [20.030, 73.820],
-      [20.000, 73.820],
-      [20.000, 73.780]
-    ]
-  },
-  {
-    id: "Indira Nagar",
-    name: "Indira Nagar",
-    points: [
-      [19.980, 73.780],
-      [19.980, 73.820],
-      [19.950, 73.820],
-      [19.950, 73.780]
-    ]
-  },
-  {
-    id: "Satpur",
-    name: "Satpur",
-    points: [
-      [20.020, 73.720],
-      [20.020, 73.770],
-      [19.970, 73.770],
-      [19.970, 73.720]
-    ]
-  },
-  {
-    id: "CIDCO",
-    name: "CIDCO",
-    points: [
-      [20.000, 73.750],
-      [20.000, 73.790],
-      [19.960, 73.790],
-      [19.960, 73.750]
-    ]
-  }
-];
-
 export default function TrackingHistoryModule() {
-  const [zones, setZones] = useState([]);
-  const [areas, setAreas] = useState([]);
   const [orders, setOrders] = useState([]);
   const [agents, setAgents] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -424,8 +44,6 @@ export default function TrackingHistoryModule() {
 
   // Leaflet Map Refs
   const mapInstanceRef = useRef(null);
-  const polygonsGroupRef = useRef(null);
-  const areasGroupRef = useRef(null);
   const agentsGroupRef = useRef(null);
   const ordersGroupRef = useRef(null);
   const routePathGroupRef = useRef(null);
@@ -481,6 +99,20 @@ export default function TrackingHistoryModule() {
       );
     });
 
+    socket.on("order:assigned", (data) => {
+      setOrders((prevOrders) =>
+        prevOrders.map((o) =>
+          o.id === data.orderId
+            ? {
+                ...o,
+                status: data.status || "ASSIGNED",
+                assignedAgentId: data.agentId,
+              }
+            : o
+        )
+      );
+    });
+
     socket.on("order:created", (data) => {
       setOrders(prevOrders => [data, ...prevOrders]);
     });
@@ -520,20 +152,16 @@ export default function TrackingHistoryModule() {
     if (!loading && mapInstanceRef.current) {
       drawMapElements();
     }
-  }, [loading, zones, areas, orders, agents, selectedOrder]);
+  }, [loading, orders, agents, selectedOrder]);
 
   async function loadControlCenterData() {
     try {
       setLoading(true);
-      const [zonesRes, areasRes, ordersRes, agentsRes] = await Promise.all([
-        api.getZones(),
-        api.getAreas(),
+      const [ordersRes, agentsRes] = await Promise.all([
         api.getOrders({ limit: 100 }),
         api.getAgents()
       ]);
 
-      if (zonesRes.success) setZones(zonesRes.data);
-      if (areasRes.success) setAreas(areasRes.data);
       if (ordersRes.success) setOrders(ordersRes.data.orders);
       if (agentsRes.success) setAgents(agentsRes.data);
     } catch (err) {
@@ -557,14 +185,14 @@ export default function TrackingHistoryModule() {
     }
   }
 
-  // Helper: Get pickup & drop coordinates by pincode
+  // Helper: Get pickup & drop coordinates stored on order
   const getOrderCoords = (order) => {
-    const pickupArea = areas.find(a => a.pincode === order.pickupPincode);
-    const dropArea = areas.find(a => a.pincode === order.dropPincode);
+    const hasPickup = Number.isFinite(Number(order?.pickupLat)) && Number.isFinite(Number(order?.pickupLng));
+    const hasDrop = Number.isFinite(Number(order?.dropLat)) && Number.isFinite(Number(order?.dropLng));
 
     return {
-      pickup: pickupArea ? { lat: pickupArea.latitude, lng: pickupArea.longitude, name: pickupArea.name } : null,
-      drop: dropArea ? { lat: dropArea.latitude, lng: dropArea.longitude, name: dropArea.name } : null
+      pickup: hasPickup ? { lat: Number(order.pickupLat), lng: Number(order.pickupLng), name: order.pickupAddressLine } : null,
+      drop: hasDrop ? { lat: Number(order.dropLat), lng: Number(order.dropLng), name: order.dropAddressLine } : null
     };
   };
 
@@ -574,22 +202,16 @@ export default function TrackingHistoryModule() {
     const container = document.getElementById("logistics-control-map");
     if (!container) return;
 
-    // Centered around Pune center coordinate
     const map = window.L.map("logistics-control-map", {
       zoomControl: true,
       maxZoom: 18,
-      minZoom: 8,
-      maxBounds: window.L.latLngBounds([15.0, 72.0], [22.5, 81.0]),
-      maxBoundsViscosity: 1.0,
+      minZoom: 3,
     }).setView([18.5204, 73.8567], 12);
 
     mapInstanceRef.current = map;
 
-    // Dark Map theme for Logistics Operations Centers (Geoapify dark-matter / CARTO dark_all / OSM fallback)
     createTileLayer(window.L, "dark").addTo(map);
 
-    polygonsGroupRef.current = window.L.layerGroup().addTo(map);
-    areasGroupRef.current = window.L.layerGroup().addTo(map);
     agentsGroupRef.current = window.L.layerGroup().addTo(map);
     ordersGroupRef.current = window.L.layerGroup().addTo(map);
     routePathGroupRef.current = window.L.layerGroup().addTo(map);
@@ -604,105 +226,27 @@ export default function TrackingHistoryModule() {
   };
 
   const drawMapElements = () => {
-    const polyGroup = polygonsGroupRef.current;
-    const areasGroup = areasGroupRef.current;
     const agentsGroup = agentsGroupRef.current;
     const ordersGroup = ordersGroupRef.current;
     const routeGroup = routePathGroupRef.current;
 
     // Clear previous layers
-    polyGroup.clearLayers();
-    areasGroup.clearLayers();
     agentsGroup.clearLayers();
     ordersGroup.clearLayers();
     routeGroup.clearLayers();
 
-    // Map active zones by polygon ID
-    const activeZoneIds = {};
-    zones.forEach(z => {
-      const match = z.polygonId || z.name;
-      activeZoneIds[match] = z;
-    });
-
-    // 1. Draw Predefined Zone Polygons
-    PREDEFINED_POLYGONS.forEach(poly => {
-      const activeZone = activeZoneIds[poly.id] || activeZoneIds[poly.name];
-      const isActive = !!activeZone;
-
-      const fill = isActive ? "rgba(59, 130, 246, 0.25)" : "transparent";
-      const stroke = isActive ? "#3b82f6" : "#4b5563";
-
-      const leafletPoly = window.L.polygon(poly.points, {
-        color: stroke,
-        fillColor: fill,
-        fillOpacity: isActive ? 0.3 : 0,
-        weight: isActive ? 2 : 1,
-        dashArray: isActive ? null : "4, 4"
-      });
-
-      leafletPoly.bindTooltip(isActive ? activeZone.name : `Inactive: ${poly.name}`, {
-        sticky: true,
-        direction: "auto"
-      });
-
-      // Hover effects
-      leafletPoly.on("mouseover", () => {
-        leafletPoly.setStyle({
-          weight: isActive ? 3 : 2,
-          color: isActive ? "#60a5fa" : "#9ca3af",
-          fillOpacity: isActive ? 0.45 : 0.1
-        });
-      });
-
-      leafletPoly.on("mouseout", () => {
-        leafletPoly.setStyle({
-          weight: isActive ? 2 : 1,
-          color: stroke,
-          fillOpacity: isActive ? 0.3 : 0
-        });
-      });
-
-      leafletPoly.addTo(polyGroup);
-    });
-
-    // 2. Draw Hubs / Areas
-    areas.forEach(area => {
-      if (!area.latitude || !area.longitude) return;
-
-      const hubIcon = window.L.divIcon({
-        className: "custom-hub-pin",
-        html: `<div style="background-color: #2563eb; border: 2px solid white; width: 14px; height: 14px; border-radius: 50%; box-shadow: 0 0 10px rgba(37, 99, 235, 0.8);"></div>`,
-        iconSize: [14, 14],
-        iconAnchor: [7, 7]
-      });
-
-      window.L.marker([area.latitude, area.longitude], { icon: hubIcon })
-        .bindTooltip(`Warehouse Hub: <strong>${area.name}</strong> (${area.pincode})`, { direction: "top" })
-        .addTo(areasGroup);
-    });
-
-    // 3. Draw Delivery Agents
+    // Draw Delivery Agents with live GPS coordinates
     agents.forEach(agent => {
       const loc = agent.agentProfile?.location;
-      const zoneName = agent.agentProfile?.currentZone?.name || "N/A";
       const isAvailable = agent.agentProfile?.availability ?? false;
+      const lat = loc?.latitude;
+      const lng = loc?.longitude;
 
-      // Fallback coordinates if live tracking not initialized
-      let lat = loc?.latitude;
-      let lng = loc?.longitude;
-
-      if (!lat || !lng) {
-        // Fallback to zone's center or default center
-        const fallbackPoly = PREDEFINED_POLYGONS.find(p => p.id === zoneName || p.name === zoneName);
-        if (fallbackPoly && fallbackPoly.points.length > 0) {
-          lat = fallbackPoly.points[0][0] + 0.01;
-          lng = fallbackPoly.points[0][1] + 0.01;
-        } else {
-          return; // Skip drawing off-grid agents
-        }
+      if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lng))) {
+        return;
       }
 
-      const agentColor = isAvailable ? "#22c55e" : "#eab308"; // green = available, yellow = busy/in-transit
+      const agentColor = isAvailable ? "#22c55e" : "#eab308";
 
       const truckIcon = window.L.divIcon({
         className: "custom-agent-pin",
@@ -724,13 +268,11 @@ export default function TrackingHistoryModule() {
         .bindTooltip(`
           <div style="font-size:0.75rem; line-height:1.3;">
             <strong>Agent:</strong> ${agent.firstName} ${agent.lastName}<br/>
-            <strong>Zone:</strong> ${zoneName}<br/>
             <strong>Status:</strong> <span style="color:${agentColor}; font-weight:800;">${isAvailable ? "Available" : "On Delivery"}</span>
           </div>
         `, { direction: "top" })
         .addTo(agentsGroup);
 
-      // Open popup on select if assigned to currently active order
       if (selectedOrder && selectedOrder.assignedAgentId === agent.id) {
         marker.openTooltip();
       }
@@ -858,7 +400,6 @@ export default function TrackingHistoryModule() {
             boxShadow: "0 10px 15px -3px rgba(0, 0, 0, 0.5)"
           }}>
             <div style={{ fontWeight: "700", borderBottom: "1px solid #374151", paddingBottom: "4px", marginBottom: "4px" }}>Control Center Legends</div>
-            <div style={{ display: "flex", alignItems: "center", gap: "6px" }}><span style={{ width: "10px", height: "10px", borderRadius: "50%", backgroundColor: "#2563eb", display: "inline-block" }} /> Warehouse Hub / Area</div>
             <div style={{ display: "flex", alignItems: "center", gap: "6px" }}><span style={{ width: "10px", height: "10px", borderRadius: "50%", backgroundColor: "#22c55e", display: "inline-block" }} /> Agent Available</div>
             <div style={{ display: "flex", alignItems: "center", gap: "6px" }}><span style={{ width: "10px", height: "10px", borderRadius: "50%", backgroundColor: "#eab308", display: "inline-block" }} /> Agent On-Delivery</div>
             <div style={{ display: "flex", alignItems: "center", gap: "6px" }}><span style={{ width: "10px", height: "10px", borderRadius: "50%", backgroundColor: "#10b981", display: "inline-block" }} /> Order Pickup Coordinate (P)</div>
@@ -1001,7 +542,7 @@ export default function TrackingHistoryModule() {
                         <span className={`status-badge ${o.status.toLowerCase()}`} style={{ fontSize: "0.6rem", padding: "1px 5px" }}>{o.status}</span>
                       </div>
                       <div style={{ fontSize: "0.65rem", color: "var(--text-muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                        Route: {o.pickupZone?.name || "Hub"} ➔ {o.dropZone?.name || "Drop"}
+                        {o.pickupAddressLine} ➔ {o.dropAddressLine}
                       </div>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderTop: "1px dashed var(--border)", paddingTop: "6px", fontSize: "0.65rem" }}>
                         <span style={{ color: "var(--text-muted)" }}>Agent: <strong>{o.assignedAgent ? o.assignedAgent.firstName : "Unassigned"}</strong></span>

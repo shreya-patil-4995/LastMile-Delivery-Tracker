@@ -5,7 +5,6 @@ import { api } from "../utils/api";
 export default function AnalyticsModule() {
   const [orders, setOrders] = useState([]);
   const [agents, setAgents] = useState([]);
-  const [zones, setZones] = useState([]);
   const [loading, setLoading] = useState(false);
 
   // Aggregated analytics state
@@ -15,7 +14,7 @@ export default function AnalyticsModule() {
     totalRevenue: 248000,
     ordersCount: 120,
     agentFulfillment: [],
-    zoneFulfillment: [],
+    destinationFulfillment: [],
     customerFulfillment: [],
     b2bCount: 50,
     b2cCount: 70,
@@ -30,20 +29,17 @@ export default function AnalyticsModule() {
   async function loadData() {
     try {
       setLoading(true);
-      const [ordersRes, agentsRes, zonesRes] = await Promise.all([
+      const [ordersRes, agentsRes] = await Promise.all([
         api.getOrders({ limit: 1000 }),
         api.getAgents(),
-        api.getZones(),
       ]);
 
-      if (ordersRes.success && agentsRes.success && zonesRes.success) {
+      if (ordersRes.success && agentsRes.success) {
         const orderList = ordersRes.data.orders;
         const agentList = agentsRes.data;
-        const zoneList = zonesRes.data;
 
         setOrders(orderList);
         setAgents(agentList);
-        setZones(zoneList);
 
         // Run logistics aggregations
         let revenue = 0;
@@ -54,7 +50,7 @@ export default function AnalyticsModule() {
         let delivered = 0;
         let failed = 0;
 
-        const zoneMap = {};
+        const destinationMap = {};
         const agentMap = {};
         const customerMap = {};
 
@@ -65,9 +61,11 @@ export default function AnalyticsModule() {
           if (o.status === "DELIVERED") delivered++;
           if (o.status === "FAILED") failed++;
 
-          // Zone totals
-          const zName = o.dropZone?.name || `Zone ${o.dropZoneId}`;
-          zoneMap[zName] = (zoneMap[zName] || 0) + 1;
+          // Destination totals
+          const destLabel = o.dropPincode && o.dropPincode !== "N/A"
+            ? o.dropPincode
+            : (o.dropAddressLine || "General").split(",")[0].trim();
+          destinationMap[destLabel] = (destinationMap[destLabel] || 0) + 1;
 
           // Agent totals
           if (o.assignedAgentId) {
@@ -85,7 +83,7 @@ export default function AnalyticsModule() {
         });
 
         // Format rankings
-        const zoneFulfillment = Object.entries(zoneMap)
+        const destinationFulfillment = Object.entries(destinationMap)
           .map(([name, count]) => ({ name, count }))
           .sort((a, b) => b.count - a.count)
           .slice(0, 5);
@@ -112,11 +110,7 @@ export default function AnalyticsModule() {
             { name: "Ramesh Sharma", count: 24 },
             { name: "Amit Patel", count: 18 },
           ],
-          zoneFulfillment: zoneFulfillment.length > 0 ? zoneFulfillment : [
-            { name: "Delhi West Hub", count: 48 },
-            { name: "Noida Sector 62", count: 36 },
-            { name: "Gurugram Phase 3", count: 28 },
-          ],
+          destinationFulfillment,
           customerFulfillment: customerFulfillment.length > 0 ? customerFulfillment : [
             { name: "Global Trade Corp", revenue: 84000 },
             { name: "Apex Retailers Ltd", revenue: 52000 },
@@ -328,13 +322,13 @@ export default function AnalyticsModule() {
                   </ul>
                 </div>
 
-                {/* Active Zones */}
+                {/* Top Destinations */}
                 <div>
                   <h4 style={{ fontSize: "0.75rem", fontWeight: "700", color: "var(--text-muted)", borderBottom: "1px solid var(--border)", paddingBottom: "6px", marginBottom: "8px" }}>
-                    Active Hub Zones
+                    Top Destinations
                   </h4>
                   <ul style={{ listStyle: "none", display: "flex", flexDirection: "column", gap: "6px", fontSize: "0.75rem" }}>
-                    {metrics.zoneFulfillment.map((item, i) => (
+                    {metrics.destinationFulfillment.map((item, i) => (
                       <li key={i} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontWeight: "500" }}>
                         <span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
                           <MapPin size={12} className="text-muted" /> {item.name}

@@ -7,9 +7,11 @@ import {
     getAllOrders,
     getOrderById,
     estimateOrderCharges,
+    getAgentRecommendations,
     assignAgent,
     updateOrderStatus,
     updateOrderPrice,
+    submitOrderFeedback,
     detectOrderDimensions
 } from "../controllers/order.controller.js";
 
@@ -24,10 +26,18 @@ router.post("/detect-dimensions", authorize("ADMIN", "CUSTOMER"), detectOrderDim
 router.get("/", authorize("ADMIN", "CUSTOMER"), getAllOrders);
 router.get("/:id", authorize("ADMIN", "CUSTOMER"), getOrderById);
 
+router.get("/:id/agent-recommendations", authorize("ADMIN"), getAgentRecommendations);
+
 router.patch(
     "/:id/assign-agent",
     authorize("ADMIN"),
     assignAgent
+);
+
+router.patch(
+    "/:id/feedback",
+    authorize("CUSTOMER", "ADMIN"),
+    submitOrderFeedback
 );
 
 router.patch(

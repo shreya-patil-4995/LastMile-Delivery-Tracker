@@ -27,13 +27,18 @@ import {
   Sparkles,
 } from "lucide-react-native";
 import { io } from "socket.io-client";
-import { api, getSocketUrl } from "../utils/api";
+import {
+  api,
+  getSocketUrl,
+  isTransientNetworkError,
+  startForegroundPolling,
+} from "../utils/api";
 import SidebarDrawer from "../components/SidebarDrawer";
 import AdminDashboardHome from "../components/admin/AdminDashboardHome";
 import AdminOrdersModule from "../components/admin/AdminOrdersModule";
 import AdminCustomersModule from "../components/admin/AdminCustomersModule";
 import AdminAgentsModule from "../components/admin/AdminAgentsModule";
-import AdminZonesModule from "../components/admin/AdminZonesModule";
+import AdminLiveMapModule from "../components/admin/AdminLiveMapModule";
 import AdminRatesModule from "../components/admin/AdminRatesModule";
 import AdminCODModule from "../components/admin/AdminCODModule";
 import AdminFailedModule from "../components/admin/AdminFailedModule";
@@ -45,8 +50,8 @@ const ADMIN_NAV_ITEMS = [
   { key: "orders", label: "Orders", icon: Package },
   { key: "customers", label: "Customers", icon: Users },
   { key: "agents", label: "Delivery Agents", icon: Truck },
-  { key: "zones", label: "Zones & Areas", icon: MapPin },
-  { key: "rates", label: "AI Pricing", icon: Sparkles },
+  { key: "live-map", label: "Live Map", icon: MapPin },
+  { key: "rates", label: "Automated Pricing", icon: Sparkles },
   { key: "cod", label: "COD Charges", icon: CircleDollarSign },
   { key: "failed", label: "Failed Deliveries", icon: AlertTriangle },
   { key: "notifications", label: "Notifications", icon: Bell },
@@ -76,7 +81,6 @@ export default function AdminDashboardScreen({
   const [createOrderOpen, setCreateOrderOpen] = useState(false);
   const [prefilledCustomerId, setPrefilledCustomerId] = useState("");
   const [createAgentTrigger, setCreateAgentTrigger] = useState(false);
-  const [createZoneTrigger, setCreateZoneTrigger] = useState(false);
   const [createRateTrigger, setCreateRateTrigger] = useState(false);
 
   const loadGlobalAlerts = useCallback(async () => {
@@ -121,18 +125,24 @@ export default function AdminDashboardScreen({
       alerts.sort((a, b) => b.createdAt - a.createdAt);
       setNotifications(alerts.slice(0, 10));
     } catch (err) {
-      console.error("Error loading global alerts:", err);
+      if (!isTransientNetworkError(err)) {
+        console.error("Error loading global alerts:", err);
+      }
     }
   }, []);
 
   useEffect(() => {
     loadGlobalAlerts();
-    const interval = setInterval(loadGlobalAlerts, 30000);
+    const stopPolling = startForegroundPolling(loadGlobalAlerts, 30000);
 
     let socket;
     try {
       socket = io(getSocketUrl(), { transports: ["websocket", "polling"] });
       socket.on("order:status", () => {
+        loadGlobalAlerts();
+        setRefreshTrigger((v) => v + 1);
+      });
+      socket.on("order:assigned", () => {
         loadGlobalAlerts();
         setRefreshTrigger((v) => v + 1);
       });
@@ -145,7 +155,7 @@ export default function AdminDashboardScreen({
     }
 
     return () => {
-      clearInterval(interval);
+      stopPolling();
       if (socket) socket.disconnect();
     };
   }, [loadGlobalAlerts]);
@@ -186,10 +196,7 @@ export default function AdminDashboardScreen({
               setCreateAgentTrigger(true);
               setActiveModule("agents");
             }}
-            onCreateZone={() => {
-              setCreateZoneTrigger(true);
-              setActiveModule("zones");
-            }}
+            onLiveMap={() => setActiveModule("live-map")}
             onAddRate={() => {
               setCreateRateTrigger(true);
               setActiveModule("rates");
@@ -223,14 +230,8 @@ export default function AdminDashboardScreen({
             onResetCreateTrigger={() => setCreateAgentTrigger(false)}
           />
         );
-      case "zones":
-        return (
-          <AdminZonesModule
-            theme={theme}
-            openCreateTrigger={createZoneTrigger}
-            onResetCreateTrigger={() => setCreateZoneTrigger(false)}
-          />
-        );
+      case "live-map":
+        return <AdminLiveMapModule theme={theme} />;
       case "rates":
         return (
           <AdminRatesModule

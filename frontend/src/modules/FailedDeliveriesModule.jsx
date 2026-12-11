@@ -11,6 +11,7 @@ import {
   User,
 } from "lucide-react";
 import { api } from "../utils/api";
+import AssignAgentModal from "../components/AssignAgentModal";
 
 export default function FailedDeliveriesModule({
   onOpenAssignOrderToAgent,
@@ -25,8 +26,6 @@ export default function FailedDeliveriesModule({
   const [contactOrder, setContactOrder] = useState(null);
 
   // Forms state
-  const [agents, setAgents] = useState([]);
-  const [selectedAgentId, setSelectedAgentId] = useState("");
   const [rescheduleForm, setRescheduleForm] = useState({
     retryDate: new Date(Date.now() + 86400000).toISOString().split("T")[0],
     reason: "Customer Not Available",
@@ -40,16 +39,10 @@ export default function FailedDeliveriesModule({
   async function loadData() {
     try {
       setLoading(true);
-      const [ordersRes, agentsRes] = await Promise.all([
-        api.getOrders({ status: "FAILED", limit: 100 }),
-        api.getAgents(),
-      ]);
+      const ordersRes = await api.getOrders({ status: "FAILED", limit: 100 });
 
       if (ordersRes.success) {
         setFailedOrders(ordersRes.data.orders);
-      }
-      if (agentsRes.success) {
-        setAgents(agentsRes.data);
       }
     } catch (err) {
       console.error(err);
@@ -70,32 +63,6 @@ export default function FailedDeliveriesModule({
       }
     } catch (err) {
       alert(err.message || "Failed to reschedule delivery.");
-    }
-  };
-
-  const handleAssignAgent = async (e) => {
-    e.preventDefault();
-    try {
-      if (!selectedAgentId) return;
-      const res = await api.assignAgent(assignAgentOrder.id, Number(selectedAgentId));
-      if (res.success) {
-        setAssignAgentOrder(null);
-        loadData();
-      }
-    } catch (err) {
-      alert(err.message || "Error assigning agent.");
-    }
-  };
-
-  const handleAutoAssign = async () => {
-    try {
-      const res = await api.assignAgent(assignAgentOrder.id, "auto");
-      if (res.success) {
-        setAssignAgentOrder(null);
-        loadData();
-      }
-    } catch (err) {
-      alert(err.message || "Error auto-assigning agent.");
     }
   };
 
@@ -247,7 +214,6 @@ export default function FailedDeliveriesModule({
                           style={{ padding: "6px 12px", fontSize: "0.75rem" }}
                           onClick={() => {
                             setAssignAgentOrder(order);
-                            setSelectedAgentId(order.assignedAgentId || "");
                           }}
                           title="Reassign Driver"
                         >
@@ -352,72 +318,14 @@ export default function FailedDeliveriesModule({
         </div>
       )}
 
-      {/* Assign Agent Modal */}
-      {assignAgentOrder && (
-        <div className="modal-backdrop" onClick={() => setAssignAgentOrder(null)}>
-          <form
-            onSubmit={handleAssignAgent}
-            className="modal-content"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="modal-header">
-              <span className="modal-title">Reassign Driver: {assignAgentOrder.orderNumber}</span>
-              <button
-                type="button"
-                className="btn btn-secondary btn-icon"
-                onClick={() => setAssignAgentOrder(null)}
-              >
-                ✕
-              </button>
-            </div>
-            <div className="modal-body">
-                <div className="form-group">
-                  <label className="form-label">Select Courier Agent</label>
-                  <select
-                    className="form-input"
-                    value={selectedAgentId}
-                    onChange={(e) => setSelectedAgentId(e.target.value)}
-                    required
-                  >
-                    <option value="">-- Choose Driver --</option>
-                    {agents.map((a) => (
-                      <option
-                        key={a.id}
-                        value={a.id}
-                        disabled={!a.agentProfile?.availability}
-                      >
-                        {a.firstName} {a.lastName} (Hub: {a.agentProfile?.currentZone?.name || "N/A"})
-                        {!a.agentProfile?.availability ? " - Busy/Offline" : ""}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-              <div className="modal-footer" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <button
-                  type="button"
-                  className="btn"
-                  style={{ backgroundColor: "var(--primary-light)", color: "var(--primary)", fontWeight: "700" }}
-                  onClick={handleAutoAssign}
-                >
-                  Auto-Assign Agent
-                </button>
-                <div style={{ display: "flex", gap: "8px" }}>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={() => setAssignAgentOrder(null)}
-                  >
-                    Cancel
-                  </button>
-                  <button type="submit" className="btn btn-primary" disabled={!selectedAgentId}>
-                    Allocate Driver
-                  </button>
-                </div>
-              </div>
-            </form>
-        </div>
-      )}
+      {/* Intelligent Reassign Driver Modal */}
+      <AssignAgentModal
+        isOpen={Boolean(assignAgentOrder)}
+        order={assignAgentOrder}
+        titlePrefix="Reassign Driver"
+        onClose={() => setAssignAgentOrder(null)}
+        onAssigned={() => loadData()}
+      />
 
       {/* Contact Customer Simulation Modal */}
       {contactOrder && (

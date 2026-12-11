@@ -1,6 +1,6 @@
 import express from "express";
 
-import { dashboard } from "../controllers/admin.controller.js";
+import { dashboard, liveMap } from "../controllers/admin.controller.js";
 
 import { protect } from "../middleware/auth.middleware.js";
 
@@ -13,6 +13,13 @@ router.get(
     protect,
     authorize("ADMIN"),
     dashboard
+);
+
+router.get(
+    "/live-map",
+    protect,
+    authorize("ADMIN"),
+    liveMap
 );
 
 export default router;

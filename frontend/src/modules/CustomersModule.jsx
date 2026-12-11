@@ -425,7 +425,7 @@ export default function CustomersModule({
                           <tr key={o.id}>
                             <td style={{ fontWeight: "700", color: "var(--primary)" }}>{o.orderNumber}</td>
                             <td>
-                              {o.pickupZone?.name || `Zone ${o.pickupZoneId}`} → {o.dropZone?.name || `Zone ${o.dropZoneId}`}
+                              {o.pickupAddressLine} → {o.dropAddressLine}
                             </td>
                             <td>₹{Number(o.totalAmount).toFixed(2)}</td>
                             <td>{o.paymentType}</td>

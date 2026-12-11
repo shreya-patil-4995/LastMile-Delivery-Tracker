@@ -9,16 +9,17 @@ import {
   ActivityIndicator,
   Switch,
 } from "react-native";
-import { Sparkles, Sliders, RotateCcw, Play } from "lucide-react-native";
+import { Sparkles, Sliders, RotateCcw, Play, Camera } from "lucide-react-native";
 import { api } from "../../utils/api";
 import { SelectField, SelectPickerModal } from "../SelectPickerModal";
+import { OBJECT_TYPE_OPTIONS } from "../../utils/objectTypes";
+import LiveCameraDimensionModal from "../LiveCameraDimensionModal";
 
 export default function AdminRatesModule({
   theme,
   openCreateTrigger = false,
   onResetCreateTrigger,
 }) {
-  const [zones, setZones] = useState([]);
   const [loading, setLoading] = useState(false);
   const [activePicker, setActivePicker] = useState(null);
 
@@ -27,7 +28,6 @@ export default function AdminRatesModule({
     model: "gemini-2.5-flash",
     baseRatePerKg: "10",
     b2bRatePerKg: "8",
-    interZoneBaseFee: "25",
     defaultCodCharge: "50",
     distanceRatePerKm: "6",
     trafficMaxSurgePct: "35",
@@ -40,18 +40,21 @@ export default function AdminRatesModule({
   });
   const [savingPolicy, setSavingPolicy] = useState(false);
   const [simForm, setSimForm] = useState({
-    pickupZoneId: "",
-    dropZoneId: "",
+    pickupAddress: "Pune Railway Station, Pune",
+    dropAddress: "Bandra West, Mumbai",
     lengthCm: "45",
     widthCm: "35",
     heightCm: "25",
     actualWeight: "8",
     orderType: "B2C",
+    objectType: "Other",
     paymentType: "PREPAID",
   });
   const [simResult, setSimResult] = useState(null);
   const [simulating, setSimulating] = useState(false);
   const [simError, setSimError] = useState("");
+  const [cameraScannerOpen, setCameraScannerOpen] = useState(false);
+  const [cameraVisionInfo, setCameraVisionInfo] = useState(null);
 
   useEffect(() => {
     loadData();
@@ -69,7 +72,6 @@ export default function AdminRatesModule({
       model: data.model || "gemini-2.5-flash",
       baseRatePerKg: String(data.baseRatePerKg ?? 10),
       b2bRatePerKg: String(data.b2bRatePerKg ?? 8),
-      interZoneBaseFee: String(data.interZoneBaseFee ?? 25),
       defaultCodCharge: String(data.defaultCodCharge ?? 50),
       distanceRatePerKm: String(data.distanceRatePerKm ?? 6),
       trafficMaxSurgePct: String(data.trafficMaxSurgePct ?? 35),
@@ -85,21 +87,7 @@ export default function AdminRatesModule({
   async function loadData() {
     try {
       setLoading(true);
-      const [zonesRes, policyRes] = await Promise.all([
-        api.getZones(),
-        api.getAiPricingPolicy().catch(() => ({ success: false })),
-      ]);
-      if (zonesRes.success) {
-        setZones(zonesRes.data);
-        if (zonesRes.data.length > 0) {
-          setSimForm((prev) => ({
-            ...prev,
-            pickupZoneId: prev.pickupZoneId || String(zonesRes.data[0].id),
-            dropZoneId:
-              prev.dropZoneId || String(zonesRes.data[zonesRes.data.length > 1 ? 1 : 0].id),
-          }));
-        }
-      }
+      const policyRes = await api.getAiPricingPolicy().catch(() => ({ success: false }));
       if (policyRes?.success && policyRes.data) {
         applyPolicyResponse(policyRes.data);
       }
@@ -118,7 +106,6 @@ export default function AdminRatesModule({
         model: aiPolicy.model,
         baseRatePerKg: Number(aiPolicy.baseRatePerKg || 10),
         b2bRatePerKg: Number(aiPolicy.b2bRatePerKg || 8),
-        interZoneBaseFee: Number(aiPolicy.interZoneBaseFee || 0),
         defaultCodCharge: Number(aiPolicy.defaultCodCharge || 0),
         distanceRatePerKm: Number(aiPolicy.distanceRatePerKm || 0),
         trafficMaxSurgePct: Number(aiPolicy.trafficMaxSurgePct || 0),
@@ -131,17 +118,17 @@ export default function AdminRatesModule({
       });
       if (res.success && res.data) {
         applyPolicyResponse(res.data);
-        Alert.alert("Saved", "AI Pricing Agent policy updated.");
+        Alert.alert("Saved", "Automated Pricing Policy updated.");
       }
     } catch (err) {
-      Alert.alert("Error", err.message || "Failed to update AI policy.");
+      Alert.alert("Error", err.message || "Failed to update automation policy.");
     } finally {
       setSavingPolicy(false);
     }
   };
 
   const handleResetAiPolicy = () => {
-    Alert.alert("Reset AI Policy", "Restore factory defaults?", [
+    Alert.alert("Reset Automation Policy", "Restore factory defaults?", [
       { text: "Cancel", style: "cancel" },
       {
         text: "Reset",
@@ -164,20 +151,21 @@ export default function AdminRatesModule({
 
   const handleRunSimulation = async () => {
     setSimError("");
-    if (!simForm.pickupZoneId || !simForm.dropZoneId) {
-      setSimError("Select pickup and drop zones.");
+    if (!simForm.pickupAddress.trim() || !simForm.dropAddress.trim()) {
+      setSimError("Enter pickup and drop addresses.");
       return;
     }
     try {
       setSimulating(true);
       const res = await api.simulateAiPricing({
-        pickupZoneId: Number(simForm.pickupZoneId),
-        dropZoneId: Number(simForm.dropZoneId),
+        pickupAddress: simForm.pickupAddress.trim(),
+        dropAddress: simForm.dropAddress.trim(),
         lengthCm: Number(simForm.lengthCm || 35),
         widthCm: Number(simForm.widthCm || 25),
         heightCm: Number(simForm.heightCm || 20),
         actualWeight: Number(simForm.actualWeight || 5),
         orderType: simForm.orderType,
+        objectType: simForm.objectType,
         paymentType: simForm.paymentType,
       });
       if (res.success) {
@@ -194,31 +182,15 @@ export default function AdminRatesModule({
   const pickerConfig = (() => {
     if (activePicker === "aiModel") {
       return {
-        title: "Select Gemini Model",
+        title: "Select Engine Tier",
         options: [
-          { value: "gemini-2.5-flash", label: "gemini-2.5-flash (Recommended)" },
-          { value: "gemini-flash-latest", label: "gemini-flash-latest" },
-          { value: "gemini-2.5-flash-lite", label: "gemini-2.5-flash-lite" },
-          { value: "gemini-2.5-pro", label: "gemini-2.5-pro" },
+          { value: "gemini-2.5-flash", label: "Standard Fast Engine (Recommended)" },
+          { value: "gemini-flash-latest", label: "Balanced Dynamic Engine" },
+          { value: "gemini-2.5-flash-lite", label: "Lightweight High-Speed Engine" },
+          { value: "gemini-2.5-pro", label: "High-Precision Analysis Engine" },
         ],
         selectedValue: aiPolicy.model,
         onSelect: (v) => setAiPolicy({ ...aiPolicy, model: v }),
-      };
-    }
-    if (activePicker === "simPickupZone") {
-      return {
-        title: "Simulator Pickup Zone",
-        options: zones.map((z) => ({ value: String(z.id), label: z.name })),
-        selectedValue: simForm.pickupZoneId,
-        onSelect: (v) => setSimForm({ ...simForm, pickupZoneId: v }),
-      };
-    }
-    if (activePicker === "simDropZone") {
-      return {
-        title: "Simulator Drop Zone",
-        options: zones.map((z) => ({ value: String(z.id), label: z.name })),
-        selectedValue: simForm.dropZoneId,
-        onSelect: (v) => setSimForm({ ...simForm, dropZoneId: v }),
       };
     }
     if (activePicker === "simOrderType") {
@@ -243,18 +215,39 @@ export default function AdminRatesModule({
         onSelect: (v) => setSimForm({ ...simForm, paymentType: v }),
       };
     }
+    if (activePicker === "simObjectType") {
+      return {
+        title: "Select Object Type",
+        options: OBJECT_TYPE_OPTIONS.map((o) => ({ value: o.value, label: o.label })),
+        selectedValue: simForm.objectType,
+        onSelect: (v) => setSimForm({ ...simForm, objectType: v }),
+      };
+    }
     return null;
   })();
+
+  const handleRateCardCameraDetected = (data) => {
+    setCameraScannerOpen(false);
+    setCameraVisionInfo(data);
+    setSimForm((prev) => ({
+      ...prev,
+      lengthCm: String(data.lengthCm),
+      widthCm: String(data.widthCm),
+      heightCm: String(data.heightCm),
+      actualWeight: String(data.estimatedWeightKg ?? prev.actualWeight),
+      objectType: data.objectType || prev.objectType,
+    }));
+  };
 
   return (
     <View style={{ gap: 16 }}>
       <View style={styles.titleSection}>
         <View style={{ flex: 1 }}>
           <Text style={[styles.pageTitle, { color: theme.textPrimary }]}>
-            AI Pricing Agent
+            Automated Pricing Engine
           </Text>
           <Text style={[styles.pageSub, { color: theme.textMuted }]}>
-            Dynamic multi-factor Gemini pricing policy (static rate cards removed)
+            Dynamic multi-factor shipment pricing automation — rule-based & telemetry-driven
           </Text>
         </View>
       </View>
@@ -270,7 +263,7 @@ export default function AdminRatesModule({
         </View>
       ) : (
         <View style={{ gap: 14 }}>
-          {/* Editable AI Policy Card */}
+          {/* Editable Automation Policy Card */}
           <View
             style={[
               styles.card,
@@ -281,7 +274,7 @@ export default function AdminRatesModule({
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1 }}>
                 <Sliders size={16} color={theme.primary} />
                 <Text style={{ fontSize: 15, fontWeight: "800", color: theme.textPrimary }}>
-                  Dynamic AI Pricing Policy
+                  Dynamic Pricing Automation Policy
                 </Text>
               </View>
               <Switch
@@ -312,32 +305,29 @@ export default function AdminRatesModule({
               </View>
             </View>
 
-            <View style={styles.row2}>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.label, { color: theme.textSecondary }]}>Inter-Zone Fee (₹)</Text>
-                <TextInput
-                  style={[styles.input, { backgroundColor: theme.bgApp, borderColor: theme.border, color: theme.textPrimary }]}
-                  keyboardType="decimal-pad"
-                  value={aiPolicy.interZoneBaseFee}
-                  onChangeText={(v) => setAiPolicy({ ...aiPolicy, interZoneBaseFee: v })}
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.label, { color: theme.textSecondary }]}>Default COD Fee (₹)</Text>
-                <TextInput
-                  style={[styles.input, { backgroundColor: theme.bgApp, borderColor: theme.border, color: theme.textPrimary }]}
-                  keyboardType="decimal-pad"
-                  value={aiPolicy.defaultCodCharge}
-                  onChangeText={(v) => setAiPolicy({ ...aiPolicy, defaultCodCharge: v })}
-                />
-              </View>
+            <View>
+              <Text style={[styles.label, { color: theme.textSecondary }]}>Default COD Fee (₹)</Text>
+              <TextInput
+                style={[styles.input, { backgroundColor: theme.bgApp, borderColor: theme.border, color: theme.textPrimary }]}
+                keyboardType="decimal-pad"
+                value={aiPolicy.defaultCodCharge}
+                onChangeText={(v) => setAiPolicy({ ...aiPolicy, defaultCodCharge: v })}
+              />
             </View>
 
             <View style={styles.row2}>
               <View style={{ flex: 1 }}>
                 <SelectField
-                  label="Gemini Model"
-                  valueLabel={aiPolicy.model}
+                  label="Automation Engine Tier"
+                  valueLabel={
+                    aiPolicy.model === "gemini-2.5-pro"
+                      ? "High-Precision Analysis Engine"
+                      : aiPolicy.model === "gemini-2.5-flash-lite"
+                      ? "Lightweight High-Speed Engine"
+                      : aiPolicy.model === "gemini-flash-latest"
+                      ? "Balanced Dynamic Engine"
+                      : "Standard Fast Engine"
+                  }
                   onPress={() => setActivePicker("aiModel")}
                   theme={theme}
                 />
@@ -418,7 +408,7 @@ export default function AdminRatesModule({
 
             <View>
               <Text style={[styles.label, { color: theme.textSecondary }]}>
-                Custom Gemini Pricing Instructions
+                Custom Pricing Automation Rules
               </Text>
               <TextInput
                 multiline
@@ -426,7 +416,7 @@ export default function AdminRatesModule({
                 style={[styles.input, { minHeight: 68, textAlignVertical: "top", backgroundColor: theme.bgApp, borderColor: theme.border, color: theme.textPrimary }]}
                 value={aiPolicy.adminCustomInstructions}
                 onChangeText={(v) => setAiPolicy({ ...aiPolicy, adminCustomInstructions: v })}
-                placeholder="Instructions for how Gemini evaluates traffic, size, urgency..."
+                placeholder="Specify rules for how pricing adjusts for traffic, size, urgency..."
                 placeholderTextColor={theme.textMuted}
               />
             </View>
@@ -446,41 +436,69 @@ export default function AdminRatesModule({
                 disabled={savingPolicy}
               >
                 <Text style={{ color: theme.textActiveItem, fontWeight: "700", fontSize: 12 }}>
-                  {savingPolicy ? "Saving..." : "Save AI Policy"}
+                  {savingPolicy ? "Saving..." : "Save Policy"}
                 </Text>
               </TouchableOpacity>
             </View>
           </View>
 
-          {/* Live AI Simulator Card */}
+          {/* Live Automated Simulator Card */}
           <View
             style={[
               styles.card,
               { backgroundColor: theme.bgCard, borderColor: theme.border, gap: 12 },
             ]}
           >
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <Sparkles size={16} color={theme.primary} />
-              <Text style={{ fontSize: 15, fontWeight: "800", color: theme.textPrimary }}>
-                Live AI Price Simulator
-              </Text>
+            <View style={styles.rowBetween}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1 }}>
+                <Sparkles size={16} color={theme.primary} />
+                <Text style={{ fontSize: 15, fontWeight: "800", color: theme.textPrimary }}>
+                  Live Automated Price Simulator
+                </Text>
+              </View>
+              <TouchableOpacity
+                style={[styles.secondaryBtn, { paddingVertical: 6, paddingHorizontal: 10, borderColor: theme.border, backgroundColor: theme.bgApp, flexDirection: "row", alignItems: "center", gap: 4 }]}
+                onPress={() => setCameraScannerOpen(true)}
+              >
+                <Camera size={13} color={theme.primary} />
+                <Text style={{ fontSize: 11, fontWeight: "700", color: theme.primary }}>Scan</Text>
+              </TouchableOpacity>
             </View>
 
-            <View style={styles.row2}>
-              <View style={{ flex: 1 }}>
-                <SelectField
-                  label="Pickup Zone"
-                  valueLabel={zones.find((z) => String(z.id) === String(simForm.pickupZoneId))?.name}
-                  onPress={() => setActivePicker("simPickupZone")}
-                  theme={theme}
+            {cameraVisionInfo && (
+              <View style={{ padding: 8, borderRadius: 6, backgroundColor: theme.bgApp, borderWidth: 1, borderColor: theme.border }}>
+                <Text style={{ fontSize: 11, color: theme.textPrimary, fontWeight: "700" }}>
+                  Scanned: {cameraVisionInfo.objectType} ({cameraVisionInfo.lengthCm}×{cameraVisionInfo.widthCm}×{cameraVisionInfo.heightCm} cm, {cameraVisionInfo.estimatedWeightKg} kg)
+                </Text>
+              </View>
+            )}
+
+            <LiveCameraDimensionModal
+              visible={cameraScannerOpen}
+              theme={theme}
+              onClose={() => setCameraScannerOpen(false)}
+              onDetected={handleRateCardCameraDetected}
+            />
+
+            <View style={{ gap: 10 }}>
+              <View>
+                <Text style={[styles.label, { color: theme.textSecondary }]}>Pickup Address</Text>
+                <TextInput
+                  style={[styles.input, { backgroundColor: theme.bgApp, borderColor: theme.border, color: theme.textPrimary }]}
+                  value={simForm.pickupAddress}
+                  onChangeText={(v) => setSimForm({ ...simForm, pickupAddress: v })}
+                  placeholder="Any pickup address or city"
+                  placeholderTextColor={theme.textMuted}
                 />
               </View>
-              <View style={{ flex: 1 }}>
-                <SelectField
-                  label="Drop Zone"
-                  valueLabel={zones.find((z) => String(z.id) === String(simForm.dropZoneId))?.name}
-                  onPress={() => setActivePicker("simDropZone")}
-                  theme={theme}
+              <View>
+                <Text style={[styles.label, { color: theme.textSecondary }]}>Drop Address</Text>
+                <TextInput
+                  style={[styles.input, { backgroundColor: theme.bgApp, borderColor: theme.border, color: theme.textPrimary }]}
+                  value={simForm.dropAddress}
+                  onChangeText={(v) => setSimForm({ ...simForm, dropAddress: v })}
+                  placeholder="Any drop address or city"
+                  placeholderTextColor={theme.textMuted}
                 />
               </View>
             </View>
@@ -524,6 +542,16 @@ export default function AdminRatesModule({
               </View>
             </View>
 
+            <SelectField
+              label="Object Type (Category Base Price)"
+              valueLabel={
+                OBJECT_TYPE_OPTIONS.find((o) => o.value === simForm.objectType)?.label ||
+                simForm.objectType
+              }
+              onPress={() => setActivePicker("simObjectType")}
+              theme={theme}
+            />
+
             <TouchableOpacity
               style={[styles.primaryBtn, { backgroundColor: theme.primary, justifyContent: "center" }]}
               onPress={handleRunSimulation}
@@ -531,7 +559,7 @@ export default function AdminRatesModule({
             >
               <Play size={14} color={theme.textActiveItem} />
               <Text style={{ color: theme.textActiveItem, fontWeight: "700", fontSize: 12 }}>
-                {simulating ? "Evaluating via Gemini..." : "Run AI Simulation"}
+                {simulating ? "Calculating Quote..." : "Run Price Simulation"}
               </Text>
             </TouchableOpacity>
 
@@ -547,18 +575,18 @@ export default function AdminRatesModule({
               <View style={[styles.rateCard, { backgroundColor: theme.bgApp, borderColor: theme.border }]}>
                 <View style={styles.rowBetween}>
                   <Text style={{ fontSize: 11, fontWeight: "800", color: theme.primary }}>
-                    {simResult.mode} • {simResult.multiplierApplied}x
+                    {simResult.mode === "AUTOMATED_PRICING" ? "AUTOMATED" : simResult.mode} • {simResult.multiplierApplied}x
                   </Text>
                   <Text style={{ fontSize: 11, color: theme.textMuted }}>
                     {simResult.telemetry?.distanceKm} km • {simResult.telemetry?.trafficLevel} traffic
                   </Text>
                 </View>
                 <View style={styles.rowBetween}>
-                  <Text style={{ fontSize: 12, color: theme.textMuted }}>
-                    Baseline: ₹{Number(simResult.baseDeliveryCharge).toFixed(2)}
+                  <Text style={{ fontSize: 11, color: theme.textSecondary }}>
+                    Cat ₹{Number(simResult.categoryBasePrice || 0).toFixed(0)} + Pred ₹{Number(simResult.predictedCost ?? simResult.baseDeliveryCharge).toFixed(2)} + Dist ₹{Number(simResult.distanceCharge || 0).toFixed(2)}
                   </Text>
                   <Text style={{ fontSize: 14, fontWeight: "800", color: theme.primary }}>
-                    AI Delivery: ₹{Number(simResult.recommendedDeliveryCharge).toFixed(2)}
+                    Final: ₹{Number(simResult.totalAmount).toFixed(2)}
                   </Text>
                 </View>
                 <Text style={{ fontSize: 11, color: theme.textSecondary, fontStyle: "italic" }}>
@@ -566,6 +594,23 @@ export default function AdminRatesModule({
                 </Text>
               </View>
             )}
+
+            <View style={[styles.rateCard, { backgroundColor: theme.bgApp, borderColor: theme.border, marginTop: 4 }]}>
+              <Text style={{ fontSize: 12, fontWeight: "800", color: theme.textPrimary }}>
+                Object Type & Distance Rate Card
+              </Text>
+              <Text style={{ fontSize: 11, color: theme.textSecondary }}>
+                Distance: ₹30 minimum (first 1.5 km), then ₹20/km for additional km.
+              </Text>
+              <View style={{ gap: 4 }}>
+                {OBJECT_TYPE_OPTIONS.map((opt) => (
+                  <View key={opt.value} style={styles.rowBetween}>
+                    <Text style={{ fontSize: 11, color: theme.textMuted }}>{opt.value}</Text>
+                    <Text style={{ fontSize: 11, fontWeight: "700", color: theme.textPrimary }}>₹{opt.basePrice}</Text>
+                  </View>
+                ))}
+              </View>
+            </View>
           </View>
         </View>
       )}

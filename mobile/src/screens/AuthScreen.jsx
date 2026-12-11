@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import { TrendingUp, Eye, EyeOff, Server } from "lucide-react-native";
 import { api, getApiBaseUrl, setCustomApiBaseUrl } from "../utils/api";
+import { getCurrentGpsCoordinates } from "../utils/location";
 
 export default function AuthScreen({ theme, onLoginSuccess }) {
   const [authMode, setAuthMode] = useState("login"); // "login" | "activate"
@@ -42,7 +43,10 @@ export default function AuthScreen({ theme, onLoginSuccess }) {
 
     setLoginLoading(true);
     try {
-      const res = await api.login(loginEmail.trim(), loginPassword);
+      const gpsPromise = getCurrentGpsCoordinates().catch(() => null);
+      const timeoutPromise = new Promise((resolve) => setTimeout(() => resolve(null), 3000));
+      const coords = await Promise.race([gpsPromise, timeoutPromise]);
+      const res = await api.login(loginEmail.trim(), loginPassword, coords);
       if (res.success && ["ADMIN", "AGENT", "CUSTOMER"].includes(res.user?.role)) {
         await onLoginSuccess(res.token, res.user);
       } else {

@@ -1,3 +1,10 @@
+import {
+    OBJECT_TYPE_BASE_PRICES,
+    normalizeObjectType
+} from "./aiPricing.service.js";
+
+const OBJECT_TYPE_OPTIONS = Object.keys(OBJECT_TYPE_BASE_PRICES);
+
 const clamp = (val, fallback, min, max) => {
     const n = Number(val);
     if (!Number.isFinite(n)) return fallback;
@@ -46,7 +53,9 @@ export const detectParcelDimensionsFromImage = async ({
         "- Compare against any visible reference cues (hands ~18 cm, phone ~15 cm, keyboard, tape ~4.8 cm, A4 label ~21x29.7 cm, floor tiles ~30-60 cm, desk/chair proportions).",
         "- Predict external bounding dimensions in cm: lengthCm >= widthCm, and heightCm.",
         "- Estimate shipping weight (estimatedWeightKg) and classify packageType.",
-        notes ? `Context: ${String(notes).slice(0, 200)}` : ""
+        `- Also classify the visible item/parcel into objectType using ONLY one exact value from: ${OBJECT_TYPE_OPTIONS.join(", ")}.`,
+        notes ? `Context: ${String(notes).slice(0, 200)}` : "",
+        "In the reasoning field, describe visual cues cleanly in neutral metrology language without naming model or brand names."
     ]
         .filter(Boolean)
         .join("\n");
@@ -61,6 +70,7 @@ export const detectParcelDimensionsFromImage = async ({
             heightCm: { type: "NUMBER" },
             estimatedWeightKg: { type: "NUMBER" },
             packageType: { type: "STRING" },
+            objectType: { type: "STRING" },
             confidence: { type: "STRING" },
             reasoning: { type: "STRING" }
         },
@@ -72,6 +82,7 @@ export const detectParcelDimensionsFromImage = async ({
             "heightCm",
             "estimatedWeightKg",
             "packageType",
+            "objectType",
             "confidence",
             "reasoning"
         ]
@@ -134,6 +145,7 @@ export const detectParcelDimensionsFromImage = async ({
 
     const rawConf = String(parsed.confidence || "MEDIUM").toUpperCase();
     const confidence = ["HIGH", "MEDIUM", "LOW"].includes(rawConf) ? rawConf : "MEDIUM";
+    const objectType = normalizeObjectType(parsed.objectType || parsed.packageType);
 
     return {
         environmentReady: typeof parsed.environmentReady === "boolean" ? parsed.environmentReady : true,
@@ -144,8 +156,10 @@ export const detectParcelDimensionsFromImage = async ({
         estimatedWeightKg,
         volumetricWeightKg,
         packageType: String(parsed.packageType || "Parcel Box").trim().slice(0, 60),
+        objectType,
+        categoryBasePrice: OBJECT_TYPE_BASE_PRICES[objectType] ?? OBJECT_TYPE_BASE_PRICES.Other,
         confidence,
-        reasoning: String(parsed.reasoning || "Dimensions estimated via computer vision.").trim(),
+        reasoning: String(parsed.reasoning || "Dimensions estimated via automated vision.").trim(),
         model: "gemini-2.5-flash"
     };
 };

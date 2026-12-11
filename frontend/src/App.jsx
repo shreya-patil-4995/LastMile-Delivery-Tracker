@@ -5,7 +5,7 @@ import DashboardHome from "./modules/DashboardHome";
 import OrdersModule from "./modules/OrdersModule";
 import CustomersModule from "./modules/CustomersModule";
 import AgentsModule from "./modules/AgentsModule";
-import ZonesModule from "./modules/ZonesModule";
+import LiveMapModule from "./modules/LiveMapModule";
 import RatesModule from "./modules/RatesModule";
 import CODChargesModule from "./modules/CODChargesModule";
 import FailedDeliveriesModule from "./modules/FailedDeliveriesModule";
@@ -145,12 +145,33 @@ export default function App() {
     }
   }
 
+  const captureLoginCoords = () =>
+    new Promise((resolve) => {
+      if (typeof navigator === "undefined" || !navigator.geolocation) {
+        resolve(null);
+        return;
+      }
+      const timer = setTimeout(() => resolve(null), 2500);
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          clearTimeout(timer);
+          resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
+        },
+        () => {
+          clearTimeout(timer);
+          resolve(null);
+        },
+        { enableHighAccuracy: true, timeout: 2200, maximumAge: 10000 }
+      );
+    });
+
   const handleLogin = async (e) => {
     e.preventDefault();
     setLoginError("");
     setLoginLoading(true);
     try {
-      const res = await api.login(loginEmail, loginPassword);
+      const coords = await captureLoginCoords();
+      const res = await api.login(loginEmail, loginPassword, coords);
       if (res.success && (res.user.role === "ADMIN" || res.user.role === "AGENT" || res.user.role === "CUSTOMER")) {
         localStorage.setItem("token", res.token);
         localStorage.setItem("user", JSON.stringify(res.user));
@@ -386,8 +407,8 @@ export default function App() {
             onAddAgent={() => {
               setActiveModule("agents");
             }}
-            onCreateZone={() => {
-              setActiveModule("zones");
+            onLiveMap={() => {
+              setActiveModule("live-map");
             }}
             onAddRate={() => {
               setActiveModule("rates");
@@ -418,8 +439,8 @@ export default function App() {
             onOpenAssignOrderToAgent={openAssignOrder}
           />
         );
-      case "zones":
-        return <ZonesModule />;
+      case "live-map":
+        return <LiveMapModule />;
       case "rates":
         return <RatesModule />;
       case "cod":

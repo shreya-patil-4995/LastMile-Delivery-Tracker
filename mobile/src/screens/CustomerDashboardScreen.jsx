@@ -8,7 +8,12 @@ import {
 } from "react-native";
 import { Calendar } from "lucide-react-native";
 import { io } from "socket.io-client";
-import { api, getSocketUrl } from "../utils/api";
+import {
+  api,
+  getSocketUrl,
+  isTransientNetworkError,
+  startForegroundPolling,
+} from "../utils/api";
 import TopHeader from "../components/TopHeader";
 import SidebarDrawer from "../components/SidebarDrawer";
 import DashboardTab from "../components/customer/DashboardTab";
@@ -95,7 +100,9 @@ export default function CustomerDashboardScreen({
           setNotifications(logs);
         }
       } catch (err) {
-        console.error("loadCustomerData error:", err);
+        if (!isTransientNetworkError(err)) {
+          console.error("loadCustomerData error:", err);
+        }
       } finally {
         setRefreshing(false);
       }
@@ -113,9 +120,13 @@ export default function CustomerDashboardScreen({
           setGeoapifyKey(res.geoapifyApiKey);
         }
       })
-      .catch((err) => console.error("Error loading config:", err));
+      .catch((err) => {
+        if (!isTransientNetworkError(err)) {
+          console.error("Error loading config:", err);
+        }
+      });
 
-    const interval = setInterval(() => loadCustomerData(), 30000);
+    const stopPolling = startForegroundPolling(() => loadCustomerData(), 30000);
 
     // Connect to centralized backend Socket.IO for live order updates
     let socket;
@@ -147,7 +158,7 @@ export default function CustomerDashboardScreen({
     }
 
     return () => {
-      clearInterval(interval);
+      stopPolling();
       if (socket) socket.disconnect();
     };
   }, [loadCustomerData]);

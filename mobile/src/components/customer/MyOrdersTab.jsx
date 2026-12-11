@@ -151,7 +151,7 @@ export default function MyOrdersTab({
                 Logistics Addresses
               </Text>
               <Text style={[styles.detailText, { color: theme.textSecondary }]}>
-                <Text style={{ fontWeight: "700" }}>Pickup Area: </Text>
+                <Text style={{ fontWeight: "700" }}>Pickup Pincode: </Text>
                 Pincode: {order.pickupPincode}
               </Text>
               <Text style={[styles.detailText, { color: theme.textSecondary }]}>
@@ -162,7 +162,7 @@ export default function MyOrdersTab({
                 ➔
               </Text>
               <Text style={[styles.detailText, { color: theme.textSecondary }]}>
-                <Text style={{ fontWeight: "700" }}>Destination Area: </Text>
+                <Text style={{ fontWeight: "700" }}>Destination Pincode: </Text>
                 Pincode: {order.dropPincode}
               </Text>
               <Text style={[styles.detailText, { color: theme.textSecondary }]}>

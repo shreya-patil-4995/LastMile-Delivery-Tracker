@@ -31,7 +31,7 @@ export default function Header({
 }) {
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  
+
   const profileRef = useRef(null);
   const notifyRef = useRef(null);
 
@@ -59,10 +59,11 @@ export default function Header({
         return "Customers";
       case "agents":
         return "Delivery Agents";
+      case "live-map":
       case "zones":
-        return "Zones & Areas";
+        return "Live Map";
       case "rates":
-        return "AI Pricing";
+        return "Automated Pricing";
       case "cod":
         return "COD Charges";
       case "tracking":

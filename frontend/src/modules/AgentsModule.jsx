@@ -21,11 +21,9 @@ export default function AgentsModule({
 }) {
   const [agents, setAgents] = useState([]);
   const [orders, setOrders] = useState([]);
-  const [zones, setZones] = useState([]);
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [availabilityFilter, setAvailabilityFilter] = useState("");
-  const [zoneFilter, setZoneFilter] = useState("");
 
   // Modals state
   const [createOpen, setCreateOpen] = useState(false);
@@ -42,7 +40,6 @@ export default function AgentsModule({
     vehicleNumber: "",
     vehicleType: "BIKE",
     licenseNumber: "",
-    currentZoneId: "",
   });
   const [editForm, setEditForm] = useState({
     firstName: "",
@@ -51,7 +48,6 @@ export default function AgentsModule({
     vehicleNumber: "",
     vehicleType: "BIKE",
     licenseNumber: "",
-    currentZoneId: "",
   });
   const [errorMessage, setErrorMessage] = useState("");
 
@@ -62,15 +58,13 @@ export default function AgentsModule({
   async function loadData() {
     try {
       setLoading(true);
-      const [agentsRes, ordersRes, zonesRes] = await Promise.all([
+      const [agentsRes, ordersRes] = await Promise.all([
         api.getAgents(),
         api.getOrders({ limit: 1000 }),
-        api.getZones(),
       ]);
 
       if (agentsRes.success) setAgents(agentsRes.data);
       if (ordersRes.success) setOrders(ordersRes.data.orders);
-      if (zonesRes.success) setZones(zonesRes.data);
     } catch (err) {
       console.error(err);
     } finally {
@@ -82,7 +76,7 @@ export default function AgentsModule({
   const getAgentStats = (agentId) => {
     const driverOrders = orders.filter((o) => o.assignedAgentId === agentId);
     const todayStr = new Date().toDateString();
-    
+
     const assignedToday = driverOrders.filter(
       (o) => new Date(o.createdAt).toDateString() === todayStr
     ).length;
@@ -117,19 +111,13 @@ export default function AgentsModule({
         !newAgent.email ||
         !newAgent.phone ||
         !newAgent.vehicleNumber ||
-        !newAgent.licenseNumber ||
-        !newAgent.currentZoneId
+        !newAgent.licenseNumber
       ) {
         setErrorMessage("Please fill in all fields.");
         return;
       }
 
-      const payload = {
-        ...newAgent,
-        currentZoneId: Number(newAgent.currentZoneId),
-      };
-
-      const res = await api.createAgent(payload);
+      const res = await api.createAgent(newAgent);
       if (res.success) {
         setCreateOpen(false);
         setNewAgent({
@@ -141,7 +129,6 @@ export default function AgentsModule({
           vehicleNumber: "",
           vehicleType: "BIKE",
           licenseNumber: "",
-          currentZoneId: "",
         });
         loadData();
       }
@@ -154,11 +141,7 @@ export default function AgentsModule({
     e.preventDefault();
     setErrorMessage("");
     try {
-      const payload = {
-        ...editForm,
-        currentZoneId: Number(editForm.currentZoneId),
-      };
-      const res = await api.updateAgent(selectedAgent.id, payload);
+      const res = await api.updateAgent(selectedAgent.id, editForm);
       if (res.success) {
         setEditOpen(false);
         loadData();
@@ -171,7 +154,7 @@ export default function AgentsModule({
   const handleToggleAvailability = async (agent) => {
     try {
       const newAvail = !agent.agentProfile?.availability;
-      const res = await api.updateAgentAvailability(agent.id, newAvail);
+      const res = await api.adminUpdateAgentAvailability(agent.id, newAvail);
       if (res.success) {
         loadData();
       }
@@ -182,9 +165,8 @@ export default function AgentsModule({
 
   const handleDisableAgent = async (agent) => {
     try {
-      const confirmMsg = `Are you sure you want to ${
-        agent.isActive ? "deactivate" : "activate"
-      } agent ${agent.firstName} ${agent.lastName}?`;
+      const confirmMsg = `Are you sure you want to ${agent.isActive ? "deactivate" : "activate"
+        } agent ${agent.firstName} ${agent.lastName}?`;
       if (!window.confirm(confirmMsg)) return;
 
       if (agent.isActive) {
@@ -199,7 +181,6 @@ export default function AgentsModule({
           vehicleNumber: agent.agentProfile?.vehicleNumber || "",
           vehicleType: agent.agentProfile?.vehicleType || "BIKE",
           licenseNumber: agent.agentProfile?.licenseNumber || "",
-          currentZoneId: agent.agentProfile?.currentZoneId || zones[0]?.id || 1,
           isActive: true,
         });
         if (res.success) loadData();
@@ -213,7 +194,7 @@ export default function AgentsModule({
   const filteredAgents = agents.filter((a) => {
     const fullName = `${a.firstName} ${a.lastName}`.toLowerCase();
     const queryMatch = fullName.includes(searchQuery.toLowerCase());
-    
+
     let availabilityMatch = true;
     if (availabilityFilter === "online") {
       availabilityMatch = a.agentProfile?.availability === true;
@@ -221,12 +202,7 @@ export default function AgentsModule({
       availabilityMatch = a.agentProfile?.availability === false;
     }
 
-    let zoneMatch = true;
-    if (zoneFilter) {
-      zoneMatch = a.agentProfile?.currentZoneId === Number(zoneFilter);
-    }
-
-    return queryMatch && availabilityMatch && zoneMatch;
+    return queryMatch && availabilityMatch;
   });
 
   return (
@@ -291,19 +267,6 @@ export default function AgentsModule({
               <option value="online">Online / Available</option>
               <option value="busy">Busy / Inactive</option>
             </select>
-
-            <select
-              className="filter-select"
-              value={zoneFilter}
-              onChange={(e) => setZoneFilter(e.target.value)}
-            >
-              <option value="">All Zones</option>
-              {zones.map((z) => (
-                <option key={z.id} value={z.id}>
-                  {z.name}
-                </option>
-              ))}
-            </select>
           </div>
         </div>
       </div>
@@ -352,43 +315,28 @@ export default function AgentsModule({
                       transition: "var(--transition)",
                     }}
                   >
-                    <span style={{ 
-                      width: "6px", 
-                      height: "6px", 
-                      borderRadius: "50%", 
+                    <span style={{
+                      width: "6px",
+                      height: "6px",
+                      borderRadius: "50%",
                       backgroundColor: agent.agentProfile?.availability ? "var(--status-delivered)" : "var(--text-muted)",
-                      display: "inline-block" 
+                      display: "inline-block"
                     }}></span>
                     {agent.agentProfile?.availability ? "Online" : "Offline"}
                   </button>
                 </div>
 
-                {/* 1. Zone & Vehicle Metadata Badges */}
+                {/* 1. Vehicle Metadata Badge */}
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginTop: "2px" }}>
-                  <span style={{ 
-                    display: "inline-flex", 
-                    alignItems: "center", 
-                    gap: "6px", 
-                    backgroundColor: "var(--bg-app)", 
-                    padding: "6px 10px", 
-                    borderRadius: "var(--radius-sm)", 
-                    fontSize: "0.75rem", 
-                    color: "var(--text-secondary)", 
-                    border: "1px solid var(--border)",
-                    fontWeight: "600"
-                  }}>
-                    <MapPin size={12} style={{ color: "var(--text-muted)" }} />
-                    {agent.agentProfile?.currentZone?.name || `Zone ${agent.agentProfile?.currentZoneId || "N/A"}`}
-                  </span>
-                  <span style={{ 
-                    display: "inline-flex", 
-                    alignItems: "center", 
-                    gap: "6px", 
-                    backgroundColor: "var(--bg-app)", 
-                    padding: "6px 10px", 
-                    borderRadius: "var(--radius-sm)", 
-                    fontSize: "0.75rem", 
-                    color: "var(--text-secondary)", 
+                  <span style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    backgroundColor: "var(--bg-app)",
+                    padding: "6px 10px",
+                    borderRadius: "var(--radius-sm)",
+                    fontSize: "0.75rem",
+                    color: "var(--text-secondary)",
                     border: "1px solid var(--border)",
                     fontWeight: "600"
                   }}>
@@ -403,9 +351,9 @@ export default function AgentsModule({
                     Today's Load: <strong style={{ color: "var(--text-primary)", fontWeight: "800" }}>{stats.assignedToday} Jobs</strong>
                   </span>
                   <span style={{ color: "var(--text-secondary)", fontWeight: "500", display: "flex", alignItems: "center", gap: "4px" }}>
-                    SLA Rate: 
-                    <strong style={{ 
-                      fontWeight: "800", 
+                    SLA Rate:
+                    <strong style={{
+                      fontWeight: "800",
                       color: stats.successRate >= 80 ? "var(--status-delivered)" : stats.successRate >= 50 ? "var(--status-pending)" : "var(--status-failed)"
                     }}>
                       {stats.successRate}%
@@ -414,13 +362,13 @@ export default function AgentsModule({
                 </div>
 
                 {/* 3. Performance Scorecard Block */}
-                <div style={{ 
-                  display: "flex", 
-                  justifyContent: "space-around", 
-                  alignItems: "center", 
+                <div style={{
+                  display: "flex",
+                  justifyContent: "space-around",
+                  alignItems: "center",
                   backgroundColor: "var(--bg-app)",
-                  padding: "10px 12px", 
-                  borderRadius: "var(--radius-md)", 
+                  padding: "10px 12px",
+                  borderRadius: "var(--radius-md)",
                   border: "1px solid var(--border)",
                   marginTop: "2px"
                 }}>
@@ -456,7 +404,6 @@ export default function AgentsModule({
                           vehicleNumber: agent.agentProfile?.vehicleNumber || "",
                           vehicleType: agent.agentProfile?.vehicleType || "BIKE",
                           licenseNumber: agent.agentProfile?.licenseNumber || "",
-                          currentZoneId: agent.agentProfile?.currentZoneId || "",
                         });
                         setEditOpen(true);
                       }}
@@ -498,124 +445,106 @@ export default function AgentsModule({
               </button>
             </div>
             <div className="modal-body">
-                {errorMessage && <div className="auth-error">{errorMessage}</div>}
+              {errorMessage && <div className="auth-error">{errorMessage}</div>}
 
-                <div className="form-group row">
-                  <div>
-                    <label className="form-label">First Name *</label>
-                    <input
-                      type="text"
-                      className="form-input"
-                      required
-                      value={newAgent.firstName}
-                      onChange={(e) => setNewAgent({ ...newAgent, firstName: e.target.value })}
-                    />
-                  </div>
-                  <div>
-                    <label className="form-label">Last Name *</label>
-                    <input
-                      type="text"
-                      className="form-input"
-                      required
-                      value={newAgent.lastName}
-                      onChange={(e) => setNewAgent({ ...newAgent, lastName: e.target.value })}
-                    />
-                  </div>
+              <div className="form-group row">
+                <div>
+                  <label className="form-label">First Name *</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    required
+                    value={newAgent.firstName}
+                    onChange={(e) => setNewAgent({ ...newAgent, firstName: e.target.value })}
+                  />
                 </div>
-
-                <div className="form-group row">
-                  <div>
-                    <label className="form-label">Email Address *</label>
-                    <input
-                      type="email"
-                      className="form-input"
-                      required
-                      value={newAgent.email}
-                      onChange={(e) => setNewAgent({ ...newAgent, email: e.target.value })}
-                    />
-                  </div>
-                  <div>
-                    <label className="form-label">Phone Number *</label>
-                    <input
-                      type="text"
-                      className="form-input"
-                      required
-                      value={newAgent.phone}
-                      onChange={(e) => setNewAgent({ ...newAgent, phone: e.target.value })}
-                    />
-                  </div>
-                </div>
-
-                <div className="form-group row">
-                  <div>
-                    <label className="form-label">Vehicle Type *</label>
-                    <select
-                      className="form-input"
-                      value={newAgent.vehicleType}
-                      onChange={(e) => setNewAgent({ ...newAgent, vehicleType: e.target.value })}
-                    >
-                      <option value="BIKE">Bike</option>
-                      <option value="SCOOTER">Scooter</option>
-                      <option value="CAR">Car</option>
-                      <option value="VAN">Van</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="form-label">Vehicle Number *</label>
-                    <input
-                      type="text"
-                      className="form-input"
-                      placeholder="e.g., DL-3C-AB-1234"
-                      required
-                      value={newAgent.vehicleNumber}
-                      onChange={(e) => setNewAgent({ ...newAgent, vehicleNumber: e.target.value })}
-                    />
-                  </div>
-                </div>
-
-                <div className="form-group row">
-                  <div>
-                    <label className="form-label">Driver License No. *</label>
-                    <input
-                      type="text"
-                      className="form-input"
-                      placeholder="e.g., DL1420110012345"
-                      required
-                      value={newAgent.licenseNumber}
-                      onChange={(e) => setNewAgent({ ...newAgent, licenseNumber: e.target.value })}
-                    />
-                  </div>
-                  <div>
-                    <label className="form-label">Fulfillment Zone Hub *</label>
-                    <select
-                      className="form-input"
-                      value={newAgent.currentZoneId}
-                      onChange={(e) => setNewAgent({ ...newAgent, currentZoneId: e.target.value })}
-                      required
-                    >
-                      <option value="">-- Choose Zone --</option>
-                      {zones.map((z) => (
-                        <option key={z.id} value={z.id}>
-                          {z.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                <div>
+                  <label className="form-label">Last Name *</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    required
+                    value={newAgent.lastName}
+                    onChange={(e) => setNewAgent({ ...newAgent, lastName: e.target.value })}
+                  />
                 </div>
               </div>
-              <div className="modal-footer">
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setCreateOpen(false)}
-                >
-                  Cancel
-                </button>
-                <button type="submit" className="btn btn-primary">
-                  Onboard Agent
-                </button>
+
+              <div className="form-group row">
+                <div>
+                  <label className="form-label">Email Address *</label>
+                  <input
+                    type="email"
+                    className="form-input"
+                    required
+                    value={newAgent.email}
+                    onChange={(e) => setNewAgent({ ...newAgent, email: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="form-label">Phone Number *</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    required
+                    value={newAgent.phone}
+                    onChange={(e) => setNewAgent({ ...newAgent, phone: e.target.value })}
+                  />
+                </div>
               </div>
-            </form>
+
+              <div className="form-group row">
+                <div>
+                  <label className="form-label">Vehicle Type *</label>
+                  <select
+                    className="form-input"
+                    value={newAgent.vehicleType}
+                    onChange={(e) => setNewAgent({ ...newAgent, vehicleType: e.target.value })}
+                  >
+                    <option value="BIKE">Bike</option>
+                    <option value="SCOOTER">Scooter</option>
+                    <option value="CAR">Car</option>
+                    <option value="VAN">Van</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="form-label">Vehicle Number *</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    placeholder="e.g., DL-3C-AB-1234"
+                    required
+                    value={newAgent.vehicleNumber}
+                    onChange={(e) => setNewAgent({ ...newAgent, vehicleNumber: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Driver License No. *</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  placeholder="e.g., DL1420110012345"
+                  required
+                  value={newAgent.licenseNumber}
+                  onChange={(e) => setNewAgent({ ...newAgent, licenseNumber: e.target.value })}
+                />
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setCreateOpen(false)}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="btn btn-primary">
+                Onboard Agent
+              </button>
+            </div>
+          </form>
         </div>
       )}
 
@@ -638,110 +567,92 @@ export default function AgentsModule({
               </button>
             </div>
             <div className="modal-body">
-                {errorMessage && <div className="auth-error">{errorMessage}</div>}
+              {errorMessage && <div className="auth-error">{errorMessage}</div>}
 
-                <div className="form-group row">
-                  <div>
-                    <label className="form-label">First Name *</label>
-                    <input
-                      type="text"
-                      className="form-input"
-                      required
-                      value={editForm.firstName}
-                      onChange={(e) => setEditForm({ ...editForm, firstName: e.target.value })}
-                    />
-                  </div>
-                  <div>
-                    <label className="form-label">Last Name *</label>
-                    <input
-                      type="text"
-                      className="form-input"
-                      required
-                      value={editForm.lastName}
-                      onChange={(e) => setEditForm({ ...editForm, lastName: e.target.value })}
-                    />
-                  </div>
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">Phone Number *</label>
+              <div className="form-group row">
+                <div>
+                  <label className="form-label">First Name *</label>
                   <input
                     type="text"
                     className="form-input"
                     required
-                    value={editForm.phone}
-                    onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
+                    value={editForm.firstName}
+                    onChange={(e) => setEditForm({ ...editForm, firstName: e.target.value })}
                   />
                 </div>
-
-                <div className="form-group row">
-                  <div>
-                    <label className="form-label">Vehicle Type *</label>
-                    <select
-                      className="form-input"
-                      value={editForm.vehicleType}
-                      onChange={(e) => setEditForm({ ...editForm, vehicleType: e.target.value })}
-                    >
-                      <option value="BIKE">Bike</option>
-                      <option value="SCOOTER">Scooter</option>
-                      <option value="CAR">Car</option>
-                      <option value="VAN">Van</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="form-label">Vehicle Number *</label>
-                    <input
-                      type="text"
-                      className="form-input"
-                      required
-                      value={editForm.vehicleNumber}
-                      onChange={(e) => setEditForm({ ...editForm, vehicleNumber: e.target.value })}
-                    />
-                  </div>
-                </div>
-
-                <div className="form-group row">
-                  <div>
-                    <label className="form-label">Driver License No. *</label>
-                    <input
-                      type="text"
-                      className="form-input"
-                      required
-                      value={editForm.licenseNumber}
-                      onChange={(e) => setEditForm({ ...editForm, licenseNumber: e.target.value })}
-                    />
-                  </div>
-                  <div>
-                    <label className="form-label">Fulfillment Zone Hub *</label>
-                    <select
-                      className="form-input"
-                      value={editForm.currentZoneId}
-                      onChange={(e) => setEditForm({ ...editForm, currentZoneId: e.target.value })}
-                      required
-                    >
-                      <option value="">-- Choose Zone --</option>
-                      {zones.map((z) => (
-                        <option key={z.id} value={z.id}>
-                          {z.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                <div>
+                  <label className="form-label">Last Name *</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    required
+                    value={editForm.lastName}
+                    onChange={(e) => setEditForm({ ...editForm, lastName: e.target.value })}
+                  />
                 </div>
               </div>
-              <div className="modal-footer">
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setEditOpen(false)}
-                >
-                  Cancel
-                </button>
-                <button type="submit" className="btn btn-primary">
-                  Save Changes
-                </button>
+
+              <div className="form-group">
+                <label className="form-label">Phone Number *</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  required
+                  value={editForm.phone}
+                  onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
+                />
               </div>
-            </form>
+
+              <div className="form-group row">
+                <div>
+                  <label className="form-label">Vehicle Type *</label>
+                  <select
+                    className="form-input"
+                    value={editForm.vehicleType}
+                    onChange={(e) => setEditForm({ ...editForm, vehicleType: e.target.value })}
+                  >
+                    <option value="BIKE">Bike</option>
+                    <option value="SCOOTER">Scooter</option>
+                    <option value="CAR">Car</option>
+                    <option value="VAN">Van</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="form-label">Vehicle Number *</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    required
+                    value={editForm.vehicleNumber}
+                    onChange={(e) => setEditForm({ ...editForm, vehicleNumber: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Driver License No. *</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  required
+                  value={editForm.licenseNumber}
+                  onChange={(e) => setEditForm({ ...editForm, licenseNumber: e.target.value })}
+                />
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setEditOpen(false)}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="btn btn-primary">
+                Save Changes
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

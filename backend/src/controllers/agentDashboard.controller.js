@@ -8,7 +8,7 @@ export const getAgentProfile = async (req, res) => {
       include: {
         agentProfile: {
           include: {
-            currentZone: true
+            location: true
           }
         }
       }
@@ -51,7 +51,7 @@ export const updateAgentProfile = async (req, res) => {
       include: {
         agentProfile: {
           include: {
-            currentZone: true
+            location: true
           }
         }
       }
@@ -66,13 +66,36 @@ export const updateAgentProfile = async (req, res) => {
 
 export const updateAgentAvailability = async (req, res) => {
   try {
-    const { availability } = req.body;
+    const turningOn = Boolean(req.body.availability);
+    const hasCoords =
+      req.body.latitude !== undefined &&
+      req.body.latitude !== null &&
+      req.body.longitude !== undefined &&
+      req.body.longitude !== null;
+    const latitude = hasCoords ? Number(req.body.latitude) : NaN;
+    const longitude = hasCoords ? Number(req.body.longitude) : NaN;
+
+    const profile = await prisma.agentProfile.findUnique({
+      where: { userId: req.user.id },
+      include: { location: true }
+    });
+
+    if (!profile) {
+      return res.status(404).json({ success: false, message: "Agent profile not found." });
+    }
+
+    if (turningOn && Number.isFinite(latitude) && Number.isFinite(longitude)) {
+      await prisma.agentLocation.upsert({
+        where: { agentId: profile.id },
+        update: { latitude, longitude, lastSeen: new Date() },
+        create: { agentId: profile.id, latitude, longitude, lastSeen: new Date() }
+      });
+    }
 
     const updatedProfile = await prisma.agentProfile.update({
       where: { userId: req.user.id },
-      data: {
-        availability: Boolean(availability)
-      }
+      data: { availability: turningOn },
+      include: { location: true }
     });
 
     return res.status(200).json({ success: true, data: updatedProfile });
@@ -89,8 +112,6 @@ export const getAgentOrders = async (req, res) => {
       orderBy: { createdAt: "desc" },
       include: {
         customer: true,
-        pickupZone: true,
-        dropZone: true,
         trackingHistory: {
           orderBy: { createdAt: "desc" }
         }
@@ -113,8 +134,6 @@ export const getAgentOrderById = async (req, res) => {
       },
       include: {
         customer: true,
-        pickupZone: true,
-        dropZone: true,
         trackingHistory: {
           orderBy: { createdAt: "desc" },
           include: {

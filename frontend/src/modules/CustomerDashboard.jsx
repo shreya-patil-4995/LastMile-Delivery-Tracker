@@ -5,6 +5,7 @@ import { api } from "../utils/api";
 import { createTileLayer } from "../utils/mapTiles";
 import { fetchMapAddressSuggestions } from "../utils/addressAndVision";
 import LiveCameraDimensionScanner from "../components/LiveCameraDimensionScanner";
+import { OBJECT_TYPE_OPTIONS } from "../utils/objectTypes";
 import {
   TrendingUp,
   Package,
@@ -32,386 +33,9 @@ import {
   RotateCcw,
   BookOpen,
   Camera,
-  Sparkles
+  Sparkles,
+  Star
 } from "lucide-react";
-
-// Predefined Localized Grid Polygons for Maharashtra Cities
-const PREDEFINED_POLYGONS = [
-  // --- PUNE ---
-  {
-    id: "Hinjewadi",
-    name: "Hinjewadi",
-    points: [
-      [18.610, 73.720],
-      [18.610, 73.770],
-      [18.570, 73.770],
-      [18.570, 73.720]
-    ]
-  },
-  {
-    id: "Wakad",
-    name: "Wakad",
-    points: [
-      [18.610, 73.770],
-      [18.610, 73.820],
-      [18.570, 73.820],
-      [18.570, 73.770]
-    ]
-  },
-  {
-    id: "Pimpri-Chinchwad",
-    name: "Pimpri-Chinchwad",
-    points: [
-      [18.650, 73.770],
-      [18.650, 73.820],
-      [18.610, 73.820],
-      [18.610, 73.770]
-    ]
-  },
-  {
-    id: "Bhosari",
-    name: "Bhosari",
-    points: [
-      [18.650, 73.820],
-      [18.650, 73.870],
-      [18.610, 73.870],
-      [18.610, 73.820]
-    ]
-  },
-  {
-    id: "Bavdhan",
-    name: "Bavdhan",
-    points: [
-      [18.570, 73.720],
-      [18.570, 73.770],
-      [18.490, 73.770],
-      [18.490, 73.720]
-    ]
-  },
-  {
-    id: "Baner",
-    name: "Baner",
-    points: [
-      [18.570, 73.770],
-      [18.570, 73.820],
-      [18.540, 73.820],
-      [18.540, 73.770]
-    ]
-  },
-  {
-    id: "Pashan",
-    name: "Pashan",
-    points: [
-      [18.540, 73.770],
-      [18.540, 73.820],
-      [18.510, 73.820],
-      [18.510, 73.770]
-    ]
-  },
-  {
-    id: "Aundh",
-    name: "Aundh",
-    points: [
-      [18.610, 73.820],
-      [18.610, 73.860],
-      [18.540, 73.860],
-      [18.540, 73.820]
-    ]
-  },
-  {
-    id: "Kothrud",
-    name: "Kothrud",
-    points: [
-      [18.510, 73.770],
-      [18.510, 73.820],
-      [18.480, 73.820],
-      [18.480, 73.770]
-    ]
-  },
-  {
-    id: "Warje",
-    name: "Warje",
-    points: [
-      [18.480, 73.720],
-      [18.480, 73.800],
-      [18.440, 73.800],
-      [18.440, 73.720]
-    ]
-  },
-  {
-    id: "Sinhagad Road",
-    name: "Sinhagad Road",
-    points: [
-      [18.480, 73.800],
-      [18.480, 73.840],
-      [18.440, 73.840],
-      [18.440, 73.800]
-    ]
-  },
-  {
-    id: "Shivajinagar",
-    name: "Shivajinagar",
-    points: [
-      [18.540, 73.820],
-      [18.540, 73.860],
-      [18.510, 73.860],
-      [18.510, 73.820]
-    ]
-  },
-  {
-    id: "Swargate",
-    name: "Swargate",
-    points: [
-      [18.510, 73.820],
-      [18.510, 73.860],
-      [18.480, 73.860],
-      [18.480, 73.820]
-    ]
-  },
-  {
-    id: "Katraj",
-    name: "Katraj",
-    points: [
-      [18.480, 73.840],
-      [18.480, 73.880],
-      [18.440, 73.880],
-      [18.440, 73.840]
-    ]
-  },
-  {
-    id: "Yerwada",
-    name: "Yerwada",
-    points: [
-      [18.610, 73.860],
-      [18.610, 73.900],
-      [18.540, 73.900],
-      [18.540, 73.860]
-    ]
-  },
-  {
-    id: "Camp",
-    name: "Camp",
-    points: [
-      [18.540, 73.860],
-      [18.540, 73.900],
-      [18.480, 73.900],
-      [18.480, 73.860]
-    ]
-  },
-  {
-    id: "Kalyani Nagar",
-    name: "Kalyani Nagar",
-    points: [
-      [18.580, 73.900],
-      [18.580, 73.940],
-      [18.540, 73.940],
-      [18.540, 73.900]
-    ]
-  },
-  {
-    id: "Viman Nagar",
-    name: "Viman Nagar",
-    points: [
-      [18.620, 73.900],
-      [18.620, 73.940],
-      [18.580, 73.940],
-      [18.580, 73.900]
-    ]
-  },
-  {
-    id: "Kharadi",
-    name: "Kharadi",
-    points: [
-      [18.620, 73.940],
-      [18.620, 73.980],
-      [18.540, 73.980],
-      [18.540, 73.940]
-    ]
-  },
-  {
-    id: "Hadapsar",
-    name: "Hadapsar",
-    points: [
-      [18.540, 73.900],
-      [18.540, 73.980],
-      [18.440, 73.980],
-      [18.440, 73.900]
-    ]
-  },
-  // --- MUMBAI ---
-  {
-    id: "Bandra-Khar",
-    name: "Bandra-Khar",
-    points: [
-      [19.070, 72.820],
-      [19.070, 72.850],
-      [19.040, 72.850],
-      [19.040, 72.820]
-    ]
-  },
-  {
-    id: "Andheri West",
-    name: "Andheri West",
-    points: [
-      [19.140, 72.810],
-      [19.140, 72.840],
-      [19.100, 72.840],
-      [19.100, 72.810]
-    ]
-  },
-  {
-    id: "Andheri East",
-    name: "Andheri East",
-    points: [
-      [19.140, 72.840],
-      [19.140, 72.880],
-      [19.100, 72.880],
-      [19.100, 72.840]
-    ]
-  },
-  {
-    id: "Borivali",
-    name: "Borivali",
-    points: [
-      [19.240, 72.820],
-      [19.240, 72.860],
-      [19.200, 72.860],
-      [19.200, 72.820]
-    ]
-  },
-  {
-    id: "Dadar-Prabhadevi",
-    name: "Dadar-Prabhadevi",
-    points: [
-      [19.040, 72.820],
-      [19.040, 72.850],
-      [19.000, 72.850],
-      [19.000, 72.820]
-    ]
-  },
-  {
-    id: "Colaba-Fort",
-    name: "Colaba-Fort",
-    points: [
-      [18.940, 72.800],
-      [18.940, 72.840],
-      [18.890, 72.840],
-      [18.890, 72.800]
-    ]
-  },
-  {
-    id: "Kurla-Ghatkopar",
-    name: "Kurla-Ghatkopar",
-    points: [
-      [19.100, 72.880],
-      [19.100, 72.920],
-      [19.050, 72.920],
-      [19.050, 72.880]
-    ]
-  },
-  {
-    id: "Thane West",
-    name: "Thane West",
-    points: [
-      [19.220, 72.950],
-      [19.220, 72.990],
-      [19.170, 72.990],
-      [19.170, 72.950]
-    ]
-  },
-  // --- NAGPUR ---
-  {
-    id: "Dharampeth",
-    name: "Dharampeth",
-    points: [
-      [21.150, 79.040],
-      [21.150, 79.080],
-      [21.120, 79.080],
-      [21.120, 79.040]
-    ]
-  },
-  {
-    id: "Sitabuldi-Sadar",
-    name: "Sitabuldi-Sadar",
-    points: [
-      [21.170, 79.070],
-      [21.170, 79.100],
-      [21.130, 79.100],
-      [21.130, 79.070]
-    ]
-  },
-  {
-    id: "Wardhaman Nagar",
-    name: "Wardhaman Nagar",
-    points: [
-      [21.170, 79.110],
-      [21.170, 79.150],
-      [21.130, 79.150],
-      [21.130, 79.110]
-    ]
-  },
-  {
-    id: "Pratap Nagar",
-    name: "Pratap Nagar",
-    points: [
-      [21.120, 79.040],
-      [21.120, 79.080],
-      [21.090, 79.080],
-      [21.090, 79.040]
-    ]
-  },
-  {
-    id: "Manish Nagar",
-    name: "Manish Nagar",
-    points: [
-      [21.100, 79.080],
-      [21.100, 79.120],
-      [21.070, 79.120],
-      [21.070, 79.080]
-    ]
-  },
-  // --- NASHIK ---
-  {
-    id: "Panchavati",
-    name: "Panchavati",
-    points: [
-      [20.030, 73.780],
-      [20.030, 73.820],
-      [20.000, 73.820],
-      [20.000, 73.780]
-    ]
-  },
-  {
-    id: "Indira Nagar",
-    name: "Indira Nagar",
-    points: [
-      [19.980, 73.780],
-      [19.980, 73.820],
-      [19.950, 73.820],
-      [19.950, 73.780]
-    ]
-  },
-  {
-    id: "Satpur",
-    name: "Satpur",
-    points: [
-      [20.010, 73.720],
-      [20.010, 73.760],
-      [19.970, 73.760],
-      [19.970, 73.720]
-    ]
-  },
-  {
-    id: "CIDCO",
-    name: "CIDCO",
-    points: [
-      [19.970, 73.740],
-      [19.970, 73.780],
-      [19.930, 73.780],
-      [19.930, 73.740]
-    ]
-  }
-];
 
 export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMode }) {
   const [activeTab, setActiveTab] = useState("dashboard"); // dashboard, book, track, orders, history, notifications, profile
@@ -421,13 +45,15 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
 
   // Database cache states
   const [orders, setOrders] = useState([]);
-  const [areas, setAreas] = useState([]);
-  const [rates, setRates] = useState([]);
   const [notifications, setNotifications] = useState([]);
   const [profile, setProfile] = useState(null);
 
   // Selected Order for tracking or detailed view
   const [selectedOrderId, setSelectedOrderId] = useState(null);
+  const [ratingDraft, setRatingDraft] = useState(5);
+  const [feedbackDraft, setFeedbackDraft] = useState("");
+  const [submittingFeedback, setSubmittingFeedback] = useState(false);
+  const [feedbackNotice, setFeedbackNotice] = useState({ type: "", text: "" });
 
   // Forms state
   const [bookingForm, setBookingForm] = useState({
@@ -439,8 +65,7 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
     heightCm: "10",
     paymentType: "PREPAID",
     orderType: "B2C",
-    pickupAreaId: "",
-    dropAreaId: "",
+    objectType: "Other",
   });
 
   const [pickupCoords, setPickupCoords] = useState(null);
@@ -508,6 +133,12 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
     return () => clearInterval(interval);
   }, []);
 
+  useEffect(() => {
+    setRatingDraft(5);
+    setFeedbackDraft("");
+    setFeedbackNotice({ type: "", text: "" });
+  }, [selectedOrderId]);
+
   // Sync Leaflet map rendering for Book Shipment
   useEffect(() => {
     if (activeTab !== "book") {
@@ -526,9 +157,7 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
       const map = L.map("customer-booking-map", {
         zoomControl: true,
         maxZoom: 18,
-        minZoom: 8,
-        maxBounds: L.latLngBounds([15.0, 72.0], [22.5, 81.0]),
-        maxBoundsViscosity: 1.0,
+        minZoom: 3,
       }).setView([18.5204, 73.8567], 12);
 
       leafletMapInstance.current = map;
@@ -558,21 +187,13 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
     try {
       setLoading(true);
       // Fetch customer orders (scoped by customerId parameter)
-      console.log("loadCustomerData - requesting customerId:", user?.id);
       const ordersRes = await api.getOrders({ customerId: user?.id, limit: 100 });
-      console.log("loadCustomerData - ordersRes response:", ordersRes);
-      const areasRes = await api.getAreas();
 
       if (ordersRes.success) {
-        console.log("loadCustomerData - setting orders state to:", ordersRes.data.orders);
         setOrders(ordersRes.data.orders);
       }
-      if (areasRes.success) setAreas(areasRes.data);
 
-      // Recover customer profile details
-      const customerRecord = areasRes.success
-        ? await fetchCustomerProfile()
-        : null;
+      await fetchCustomerProfile();
 
       // Extract unread notifications from tracking histories
       if (ordersRes.success) {
@@ -621,88 +242,25 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
     return null;
   };
 
-  // Raycasting checking coordinates inside polygon
-  const isPointInPolygon = (point, vs) => {
-    const x = point[0], y = point[1];
-    let inside = false;
-    for (let i = 0, j = vs.length - 1; i < vs.length; j = i++) {
-      const xi = vs[i][0], yi = vs[i][1];
-      const xj = vs[j][0], yj = vs[j][1];
-      const intersect = ((yi > y) !== (yj > y))
-          && (x < (xj - xi) * (y - yi) / (yj - yi) + xi);
-      if (intersect) inside = !inside;
-    }
-    return inside;
-  };
-
-  // Resolve City boundary based on Predefined polygon ID name
-  const getViewboxForZone = (polyName) => {
-    const pLower = (polyName || "").toLowerCase();
-    const isMumbai = [
-      "bandra", "khar", "andheri", "borivali", "dadar", "prabhadevi", 
-      "colaba", "fort", "kurla", "ghatkopar", "thane"
-    ].some(m => pLower.includes(m));
-
-    const isNashik = [
-      "panchavati", "indira", "satpur", "cidco"
-    ].some(n => pLower.includes(n));
-
-    const isNagpur = [
-      "dharampeth", "sitabuldi", "sadar", "wardhaman", "pratap", "manish"
-    ].some(n => pLower.includes(n));
-
-    if (isMumbai) return "72.75,19.30,73.20,18.85";
-    if (isNagpur) return "79.00,21.25,79.20,21.05";
-    if (isNashik) return "73.70,20.05,73.85,19.90";
-    return "73.70,18.65,74.00,18.40"; // Pune
-  };
-
-  // Detect Area and Zone when clicking or searching
-  const detectAreaFromCoords = (lat, lng, targetType) => {
-    let matchedPoly = null;
-    for (const poly of PREDEFINED_POLYGONS) {
-      if (isPointInPolygon([lat, lng], poly.points)) {
-        matchedPoly = poly;
-        break;
-      }
-    }
-
-    if (!matchedPoly) {
-      alert("Coordinates lie outside our service zonation coverage boundaries in Maharashtra.");
-      return null;
-    }
-
-    // Match database Area row
-    const matchedArea = areas.find(a => {
-      const dbName = (a.name || "").toLowerCase();
-      const pId = matchedPoly.id.toLowerCase();
-      return dbName.includes(pId) || pId.includes(dbName);
-    });
-
-    if (!matchedArea) {
-      alert(`Located polygon "${matchedPoly.name}" but it is not yet registered by the administrator in the database. Please contact support.`);
-      return null;
-    }
-
+  const setLocationFromCoords = (lat, lng, targetType, label = null) => {
+    const fallbackName = label || `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
     if (targetType === "pickup") {
-      setBookingForm(prev => ({
+      setPickupCoords({ lat, lng, name: fallbackName });
+      setBookingForm((prev) => ({
         ...prev,
-        pickupAreaId: String(matchedArea.id),
+        pickupAddress: prev.pickupAddress.trim() || fallbackName,
       }));
-      setPickupCoords({ lat, lng, name: matchedArea.name });
     } else {
-      setBookingForm(prev => ({
+      setDropCoords({ lat, lng, name: fallbackName });
+      setBookingForm((prev) => ({
         ...prev,
-        dropAreaId: String(matchedArea.id),
+        dropAddress: prev.dropAddress.trim() || fallbackName,
       }));
-      setDropCoords({ lat, lng, name: matchedArea.name });
     }
-
-    return matchedArea;
   };
 
   const handleMapPinSet = (lat, lng) => {
-    detectAreaFromCoords(lat, lng, mappingMode);
+    setLocationFromCoords(lat, lng, mappingMode);
   };
 
   const renderBookingPins = () => {
@@ -772,6 +330,7 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
       widthCm: String(data.widthCm),
       heightCm: String(data.heightCm),
       actualWeight: String(data.estimatedWeightKg ?? prev.actualWeight),
+      objectType: data.objectType || prev.objectType,
     }));
   };
 
@@ -802,6 +361,7 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
         heightCm: Number(bookingForm.heightCm),
         paymentType: bookingForm.paymentType,
         orderType: bookingForm.orderType,
+        objectType: bookingForm.objectType,
       });
 
       if (res.success) {
@@ -810,7 +370,7 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
         setPricingEstimate({ error: res.message || "Failed to estimate pricing." });
       }
     } catch (err) {
-      setPricingEstimate({ error: err.message || "This routing is outside our active operational zones." });
+      setPricingEstimate({ error: err.message || "Failed to estimate shipment pricing." });
     } finally {
       setEstimating(false);
     }
@@ -832,30 +392,23 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
         heightCm: Number(bookingForm.heightCm),
         paymentType: bookingForm.paymentType,
         orderType: bookingForm.orderType,
+        objectType: bookingForm.objectType,
       }).then(res => {
         if (res.success) setPricingEstimate(res.data);
       }).catch(err => {
         setPricingEstimate({ error: err.message });
       });
     }
-  }, [bookingForm.actualWeight, bookingForm.lengthCm, bookingForm.widthCm, bookingForm.heightCm, bookingForm.paymentType, bookingForm.orderType]);
+  }, [bookingForm.actualWeight, bookingForm.lengthCm, bookingForm.widthCm, bookingForm.heightCm, bookingForm.paymentType, bookingForm.orderType, bookingForm.objectType]);
 
-  // Google Maps Nominatim Search inside selected zonation area
+  // OpenStreetMap Nominatim global address search
   const handleGeocoderSearch = async (e) => {
     e.preventDefault();
     if (!geocoderQuery) return;
-    
-    // Find active viewbox scope
-    let viewbox = "72.50,22.00,80.90,15.60";
-    if (mappingMode === "pickup" && pickupCoords) {
-      viewbox = getViewboxForZone(pickupCoords.name);
-    } else if (mappingMode === "drop" && dropCoords) {
-      viewbox = getViewboxForZone(dropCoords.name);
-    }
 
     try {
       setGeocoderLoading(true);
-      const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(geocoderQuery)}&viewbox=${viewbox}&bounded=1&format=json&limit=1`;
+      const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(geocoderQuery)}&format=json&limit=1`;
       const response = await fetch(url, { headers: { "Accept-Language": "en" } });
       const results = await response.json();
 
@@ -864,12 +417,12 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
         const lat = parseFloat(place.lat);
         const lng = parseFloat(place.lon);
 
-        const matchedArea = detectAreaFromCoords(lat, lng, mappingMode);
-        if (matchedArea && leafletMapInstance.current) {
+        setLocationFromCoords(lat, lng, mappingMode, place.display_name || geocoderQuery);
+        if (leafletMapInstance.current) {
           leafletMapInstance.current.setView([lat, lng], 14, { animate: true });
         }
       } else {
-        alert("Address search found no coordinates in this city boundary.");
+        alert("Address search found no coordinates.");
       }
     } catch (e) {
       console.error(e);
@@ -881,12 +434,8 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
 
   const handleBookShipmentSubmit = async (e) => {
     e.preventDefault();
-    if (!bookingForm.pickupAddress || !bookingForm.dropAddress) {
+    if (!bookingForm.pickupAddress.trim() || !bookingForm.dropAddress.trim()) {
       alert("Please fill in both pickup and drop addresses.");
-      return;
-    }
-    if (!pickupCoords?.lat || !pickupCoords?.lng || !dropCoords?.lat || !dropCoords?.lng) {
-      alert("Please select accurate Pickup and Drop addresses from the map suggestions (or set a pin on the map) before booking.");
       return;
     }
     if (pricingEstimate?.error) {
@@ -911,6 +460,7 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
           heightCm: Number(bookingForm.heightCm),
           paymentType: bookingForm.paymentType,
           orderType: bookingForm.orderType,
+          objectType: bookingForm.objectType,
         });
         if (res.success) {
           currentEstimate = res.data;
@@ -921,7 +471,7 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
           return;
         }
       } catch (err) {
-        alert(err.message || "Addresses are outside our active operational zones.");
+        alert(err.message || "Failed to calculate shipment costs.");
         setLoading(false);
         return;
       } finally {
@@ -945,6 +495,7 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
         heightCm: Number(bookingForm.heightCm),
         paymentType: bookingForm.paymentType,
         orderType: bookingForm.orderType,
+        objectType: bookingForm.objectType,
         totalAmount: Number(currentEstimate?.totalAmount || 0),
       });
 
@@ -958,8 +509,7 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
           heightCm: "10",
           paymentType: "PREPAID",
           orderType: "B2C",
-          pickupAreaId: "",
-          dropAreaId: "",
+          objectType: "Other",
         });
         setPickupCoords(null);
         setDropCoords(null);
@@ -989,6 +539,25 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
       alert(err.message || "Profile update failed.");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSubmitFeedback = async (e, orderId) => {
+    e.preventDefault();
+    try {
+      setSubmittingFeedback(true);
+      setFeedbackNotice({ type: "", text: "" });
+      const res = await api.submitOrderFeedback(orderId, ratingDraft, feedbackDraft);
+      if (res.success) {
+        setFeedbackNotice({ type: "success", text: "Thank you! Your delivery rating has been saved." });
+        await loadCustomerData();
+      } else {
+        setFeedbackNotice({ type: "error", text: res.message || "Failed to save rating." });
+      }
+    } catch (err) {
+      setFeedbackNotice({ type: "error", text: err.message || "Failed to save rating." });
+    } finally {
+      setSubmittingFeedback(false);
     }
   };
 
@@ -1558,6 +1127,22 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
                     </div>
                   </div>
 
+                  <div className="form-group">
+                    <label className="form-label">Object Type (Category Base Price)</label>
+                    <select
+                      className="filter-select"
+                      value={bookingForm.objectType}
+                      onChange={(e) => setBookingForm({ ...bookingForm, objectType: e.target.value })}
+                      style={{ height: "38px", width: "100%", borderRadius: "var(--radius-sm)", fontSize: "0.8rem" }}
+                    >
+                      {OBJECT_TYPE_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label} (₹{opt.basePrice})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
                   {/* Estimation box */}
                   {pricingEstimate && (
                     <div style={{ padding: "16px", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", backgroundColor: "var(--bg-app)", fontSize: "0.75rem" }}>
@@ -1570,20 +1155,32 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
                             <strong>{pricingEstimate.billable} Kg (Volumetric: {pricingEstimate.volumetric} Kg)</strong>
                           </div>
                           <div style={{ display: "flex", justifyContent: "space-between" }}>
-                            <span style={{ color: "var(--text-muted)" }}>Delivery Charge:</span>
+                            <span style={{ color: "var(--text-muted)" }}>Category Base Price ({pricingEstimate.objectType || bookingForm.objectType}):</span>
+                            <strong>₹{pricingEstimate.categoryBasePrice ?? pricingEstimate.aiPricing?.categoryBasePrice ?? 0}</strong>
+                          </div>
+                          <div style={{ display: "flex", justifyContent: "space-between" }}>
+                            <span style={{ color: "var(--text-muted)" }}>Existing Predicted Cost:</span>
+                            <strong>₹{pricingEstimate.predictedCost ?? pricingEstimate.aiPricing?.predictedCost ?? pricingEstimate.baseDeliveryCharge}</strong>
+                          </div>
+                          <div style={{ display: "flex", justifyContent: "space-between" }}>
+                            <span style={{ color: "var(--text-muted)" }}>Distance Charge ({pricingEstimate.aiPricing?.telemetry?.distanceKm ?? "—"} km):</span>
+                            <strong>₹{pricingEstimate.distanceCharge ?? pricingEstimate.aiPricing?.distanceCharge ?? 30}</strong>
+                          </div>
+                          <div style={{ display: "flex", justifyContent: "space-between" }}>
+                            <span style={{ color: "var(--text-muted)" }}>Delivery Charge (Category + Predicted + Distance):</span>
                             <strong>₹{pricingEstimate.deliveryCharge}</strong>
                           </div>
                           {pricingEstimate.aiPricing?.aiUsed && (
                             <div style={{ padding: "8px 10px", borderRadius: "var(--radius-sm)", backgroundColor: "var(--surface)", border: "1px solid var(--border)", display: "flex", flexDirection: "column", gap: "4px" }}>
                               <div style={{ display: "flex", justifyContent: "space-between", fontWeight: "700", color: "var(--primary)" }}>
-                                <span>AI Dynamic Pricing Factors</span>
+                                <span>Automated Pricing Breakdown</span>
                                 <span>
                                   {pricingEstimate.aiPricing.telemetry?.distanceKm} km • {pricingEstimate.aiPricing.telemetry?.trafficLevel} Traffic • {pricingEstimate.aiPricing.telemetry?.sizeCategory}
                                 </span>
                               </div>
                               {pricingEstimate.aiPricing.factorBreakdown && (
                                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "2px 10px", color: "var(--text-muted)" }}>
-                                  <span>Base Zone: ₹{pricingEstimate.aiPricing.factorBreakdown.baseZoneCharge}</span>
+                                  <span>Base Rate: ₹{pricingEstimate.aiPricing.factorBreakdown.baseZoneCharge}</span>
                                   <span>Distance Adj: ₹{pricingEstimate.aiPricing.factorBreakdown.distanceAdjustment}</span>
                                   <span>Traffic Surge: ₹{pricingEstimate.aiPricing.factorBreakdown.trafficSurcharge}</span>
                                   <span>Size/Handling: ₹{pricingEstimate.aiPricing.factorBreakdown.sizeWeightHandling}</span>
@@ -1925,6 +1522,79 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
                               )}
                             </div>
                           </div>
+
+                          {order.status === "DELIVERED" && (
+                            <div style={{ paddingTop: "16px", borderTop: "1px solid var(--border)" }}>
+                              <h3 style={{ fontSize: "0.85rem", fontWeight: "800", textTransform: "uppercase", color: "var(--text-muted)", marginBottom: "12px" }}>
+                                Delivery Rating & Feedback
+                              </h3>
+                              {order.customerRating != null ? (
+                                <div style={{ padding: "12px", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", backgroundColor: "var(--bg-app)" }}>
+                                  <div style={{ display: "flex", alignItems: "center", gap: "4px", marginBottom: "6px" }}>
+                                    {[1, 2, 3, 4, 5].map((star) => (
+                                      <Star
+                                        key={star}
+                                        size={16}
+                                        fill={star <= order.customerRating ? "#f59e0b" : "transparent"}
+                                        color={star <= order.customerRating ? "#f59e0b" : "var(--text-muted)"}
+                                      />
+                                    ))}
+                                    <span style={{ fontSize: "0.75rem", fontWeight: "700", marginLeft: "6px" }}>
+                                      {order.customerRating}/5
+                                    </span>
+                                  </div>
+                                  {order.customerFeedback && (
+                                    <p style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
+                                      "{order.customerFeedback}"
+                                    </p>
+                                  )}
+                                  {order.ratedAt && (
+                                    <p style={{ fontSize: "0.65rem", color: "var(--text-muted)", marginTop: "4px" }}>
+                                      Rated on {new Date(order.ratedAt).toLocaleString()}
+                                    </p>
+                                  )}
+                                </div>
+                              ) : (
+                                <form onSubmit={(e) => handleSubmitFeedback(e, order.id)} style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                                  <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                                    {[1, 2, 3, 4, 5].map((star) => (
+                                      <button
+                                        key={star}
+                                        type="button"
+                                        onClick={() => setRatingDraft(star)}
+                                        style={{ background: "none", border: "none", padding: "2px", cursor: "pointer" }}
+                                        title={`Rate ${star} star${star > 1 ? "s" : ""}`}
+                                      >
+                                        <Star
+                                          size={22}
+                                          fill={star <= ratingDraft ? "#f59e0b" : "transparent"}
+                                          color={star <= ratingDraft ? "#f59e0b" : "var(--text-muted)"}
+                                        />
+                                      </button>
+                                    ))}
+                                    <span style={{ fontSize: "0.75rem", fontWeight: "700", marginLeft: "6px" }}>
+                                      {ratingDraft}/5
+                                    </span>
+                                  </div>
+                                  <input
+                                    type="text"
+                                    className="form-input"
+                                    placeholder="Share delivery feedback (optional)"
+                                    value={feedbackDraft}
+                                    onChange={(e) => setFeedbackDraft(e.target.value)}
+                                  />
+                                  {feedbackNotice.text && (
+                                    <div style={{ fontSize: "0.75rem", color: feedbackNotice.type === "error" ? "#dc2626" : "#15803d", fontWeight: "600" }}>
+                                      {feedbackNotice.text}
+                                    </div>
+                                  )}
+                                  <button type="submit" className="btn btn-primary" disabled={submittingFeedback} style={{ alignSelf: "flex-start" }}>
+                                    {submittingFeedback ? "Submitting..." : "Submit Rating"}
+                                  </button>
+                                </form>
+                              )}
+                            </div>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -2079,10 +1749,10 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
                       <div>
                         <h4 style={{ fontWeight: "800", fontSize: "0.85rem", marginBottom: "8px" }}>Logistics Addresses</h4>
                         <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", display: "flex", flexDirection: "column", gap: "6px" }}>
-                          <span><strong>Pickup Area:</strong> Pincode: {order.pickupPincode}</span>
+                          <span><strong>Pickup Pincode:</strong> {order.pickupPincode}</span>
                           <span><strong>Pickup Street:</strong> {order.pickupAddressLine}</span>
                           <span style={{ margin: "4px 0" }}>➔</span>
-                          <span><strong>Destination Area:</strong> Pincode: {order.dropPincode}</span>
+                          <span><strong>Destination Pincode:</strong> {order.dropPincode}</span>
                           <span><strong>Destination Street:</strong> {order.dropAddressLine}</span>
                         </div>
                       </div>

@@ -37,12 +37,10 @@ export default function AdminAgentsModule({
 }) {
   const [agents, setAgents] = useState([]);
   const [orders, setOrders] = useState([]);
-  const [zones, setZones] = useState([]);
   const [loading, setLoading] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [availabilityFilter, setAvailabilityFilter] = useState("");
-  const [zoneFilter, setZoneFilter] = useState("");
 
   const [createOpen, setCreateOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -57,7 +55,6 @@ export default function AdminAgentsModule({
     vehicleNumber: "",
     vehicleType: "BIKE",
     licenseNumber: "",
-    currentZoneId: "",
   });
   const [editForm, setEditForm] = useState({
     firstName: "",
@@ -66,7 +63,6 @@ export default function AdminAgentsModule({
     vehicleNumber: "",
     vehicleType: "BIKE",
     licenseNumber: "",
-    currentZoneId: "",
   });
   const [errorMessage, setErrorMessage] = useState("");
   const [activePicker, setActivePicker] = useState(null);
@@ -86,14 +82,12 @@ export default function AdminAgentsModule({
   async function loadData() {
     try {
       setLoading(true);
-      const [agentsRes, ordersRes, zonesRes] = await Promise.all([
+      const [agentsRes, ordersRes] = await Promise.all([
         api.getAgents(),
         api.getOrders({ limit: 1000 }),
-        api.getZones(),
       ]);
       if (agentsRes.success) setAgents(agentsRes.data);
       if (ordersRes.success) setOrders(ordersRes.data.orders);
-      if (zonesRes.success) setZones(zonesRes.data);
     } catch (err) {
       console.error(err);
     } finally {
@@ -127,18 +121,14 @@ export default function AdminAgentsModule({
       !newAgent.email.trim() ||
       !newAgent.phone.trim() ||
       !newAgent.vehicleNumber.trim() ||
-      !newAgent.licenseNumber.trim() ||
-      !newAgent.currentZoneId
+      !newAgent.licenseNumber.trim()
     ) {
       setErrorMessage("Please fill in all fields.");
       return;
     }
 
     try {
-      const res = await api.createAgent({
-        ...newAgent,
-        currentZoneId: Number(newAgent.currentZoneId),
-      });
+      const res = await api.createAgent(newAgent);
       if (res.success) {
         setCreateOpen(false);
         setNewAgent({
@@ -150,7 +140,6 @@ export default function AdminAgentsModule({
           vehicleNumber: "",
           vehicleType: "BIKE",
           licenseNumber: "",
-          currentZoneId: "",
         });
         loadData();
       }
@@ -162,10 +151,7 @@ export default function AdminAgentsModule({
   const handleEditAgent = async () => {
     setErrorMessage("");
     try {
-      const res = await api.updateAgent(selectedAgent.id, {
-        ...editForm,
-        currentZoneId: Number(editForm.currentZoneId),
-      });
+      const res = await api.updateAgent(selectedAgent.id, editForm);
       if (res.success) {
         setEditOpen(false);
         loadData();
@@ -209,7 +195,6 @@ export default function AdminAgentsModule({
                   vehicleNumber: agent.agentProfile?.vehicleNumber || "",
                   vehicleType: agent.agentProfile?.vehicleType || "BIKE",
                   licenseNumber: agent.agentProfile?.licenseNumber || "",
-                  currentZoneId: agent.agentProfile?.currentZoneId || zones[0]?.id || 1,
                   isActive: true,
                 });
                 if (res.success) loadData();
@@ -229,10 +214,7 @@ export default function AdminAgentsModule({
     let availMatch = true;
     if (availabilityFilter === "online") availMatch = a.agentProfile?.availability === true;
     else if (availabilityFilter === "busy") availMatch = a.agentProfile?.availability === false;
-    const zoneMatch = zoneFilter
-      ? a.agentProfile?.currentZoneId === Number(zoneFilter)
-      : true;
-    return queryMatch && availMatch && zoneMatch;
+    return queryMatch && availMatch;
   });
 
   const pickerConfig = (() => {
@@ -248,16 +230,6 @@ export default function AdminAgentsModule({
           selectedValue: availabilityFilter,
           onSelect: setAvailabilityFilter,
         };
-      case "zoneFilter":
-        return {
-          title: "Filter by Zone",
-          options: [
-            { value: "", label: "All Zones" },
-            ...zones.map((z) => ({ value: String(z.id), label: z.name })),
-          ],
-          selectedValue: zoneFilter,
-          onSelect: setZoneFilter,
-        };
       case "newVehicle":
         return {
           title: "Vehicle Type",
@@ -265,26 +237,12 @@ export default function AdminAgentsModule({
           selectedValue: newAgent.vehicleType,
           onSelect: (v) => setNewAgent({ ...newAgent, vehicleType: v }),
         };
-      case "newZone":
-        return {
-          title: "Fulfillment Zone Hub",
-          options: zones.map((z) => ({ value: String(z.id), label: z.name })),
-          selectedValue: newAgent.currentZoneId,
-          onSelect: (v) => setNewAgent({ ...newAgent, currentZoneId: v }),
-        };
       case "editVehicle":
         return {
           title: "Vehicle Type",
           options: VEHICLE_OPTIONS,
           selectedValue: editForm.vehicleType,
           onSelect: (v) => setEditForm({ ...editForm, vehicleType: v }),
-        };
-      case "editZone":
-        return {
-          title: "Fulfillment Zone Hub",
-          options: zones.map((z) => ({ value: String(z.id), label: z.name })),
-          selectedValue: editForm.currentZoneId,
-          onSelect: (v) => setEditForm({ ...editForm, currentZoneId: v }),
         };
       default:
         return null;
@@ -381,16 +339,6 @@ export default function AdminAgentsModule({
               theme={theme}
             />
           </View>
-          <View style={{ flex: 1 }}>
-            <SelectField
-              valueLabel={
-                zones.find((z) => String(z.id) === String(zoneFilter))?.name ||
-                "All Zones"
-              }
-              onPress={() => setActivePicker("zoneFilter")}
-              theme={theme}
-            />
-          </View>
         </View>
       </View>
 
@@ -466,18 +414,6 @@ export default function AdminAgentsModule({
                 </View>
 
                 <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                  <View
-                    style={[
-                      styles.metaBadge,
-                      { backgroundColor: theme.bgApp, borderColor: theme.border },
-                    ]}
-                  >
-                    <MapPin size={12} color={theme.textMuted} />
-                    <Text style={{ fontSize: 11, fontWeight: "600", color: theme.textSecondary }}>
-                      {agent.agentProfile?.currentZone?.name ||
-                        `Zone ${agent.agentProfile?.currentZoneId || "N/A"}`}
-                    </Text>
-                  </View>
                   <View
                     style={[
                       styles.metaBadge,
@@ -568,7 +504,6 @@ export default function AdminAgentsModule({
                           vehicleNumber: agent.agentProfile?.vehicleNumber || "",
                           vehicleType: agent.agentProfile?.vehicleType || "BIKE",
                           licenseNumber: agent.agentProfile?.licenseNumber || "",
-                          currentZoneId: String(agent.agentProfile?.currentZoneId || ""),
                         });
                         setErrorMessage("");
                         setEditOpen(true);
@@ -721,18 +656,6 @@ export default function AdminAgentsModule({
                     onChangeText={(v) => setNewAgent({ ...newAgent, licenseNumber: v })}
                   />
                 </View>
-                <View style={{ flex: 1 }}>
-                  <SelectField
-                    label="Fulfillment Zone Hub *"
-                    placeholder="-- Choose Zone --"
-                    valueLabel={
-                      zones.find((z) => String(z.id) === String(newAgent.currentZoneId))
-                        ?.name
-                    }
-                    onPress={() => setActivePicker("newZone")}
-                    theme={theme}
-                  />
-                </View>
               </View>
             </ScrollView>
 
@@ -862,18 +785,6 @@ export default function AdminAgentsModule({
                     ]}
                     value={editForm.licenseNumber}
                     onChangeText={(v) => setEditForm({ ...editForm, licenseNumber: v })}
-                  />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <SelectField
-                    label="Fulfillment Zone Hub *"
-                    placeholder="-- Choose Zone --"
-                    valueLabel={
-                      zones.find((z) => String(z.id) === String(editForm.currentZoneId))
-                        ?.name
-                    }
-                    onPress={() => setActivePicker("editZone")}
-                    theme={theme}
                   />
                 </View>
               </View>

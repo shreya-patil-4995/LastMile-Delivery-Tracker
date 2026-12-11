@@ -9,6 +9,7 @@ import {
   Alert,
   ActivityIndicator,
   Image,
+  ScrollView,
 } from "react-native";
 import { PlusCircle, ChevronDown, Check, LocateFixed, Camera, Sparkles } from "lucide-react-native";
 import { api } from "../../utils/api";
@@ -18,6 +19,7 @@ import {
 } from "../../utils/location";
 import { fetchMapAddressSuggestions } from "../../utils/addressAndVision";
 import LiveCameraDimensionModal from "../LiveCameraDimensionModal";
+import { OBJECT_TYPE_OPTIONS } from "../../utils/objectTypes";
 
 const PAYMENT_OPTIONS = [
   { value: "PREPAID", label: "Prepaid (Cards/UPI)" },
@@ -44,6 +46,7 @@ export default function BookShipmentTab({
     heightCm: "10",
     paymentType: "PREPAID",
     orderType: "B2C",
+    objectType: "Other",
   });
 
   const [pickupCoords, setPickupCoords] = useState(null);
@@ -98,6 +101,7 @@ export default function BookShipmentTab({
       widthCm: String(data.widthCm),
       heightCm: String(data.heightCm),
       actualWeight: String(data.estimatedWeightKg ?? prev.actualWeight),
+      objectType: data.objectType || prev.objectType,
     }));
   };
 
@@ -200,6 +204,7 @@ export default function BookShipmentTab({
         heightCm: Number(bookingForm.heightCm) || 10,
         paymentType: bookingForm.paymentType,
         orderType: bookingForm.orderType,
+        objectType: bookingForm.objectType,
       });
 
       if (res.success) {
@@ -209,7 +214,7 @@ export default function BookShipmentTab({
       }
     } catch (err) {
       setPricingEstimate({
-        error: err.message || "This routing is outside our active operational zones.",
+        error: err.message || "Failed to estimate shipment pricing.",
       });
     } finally {
       setEstimating(false);
@@ -233,6 +238,7 @@ export default function BookShipmentTab({
           heightCm: Number(bookingForm.heightCm) || 10,
           paymentType: bookingForm.paymentType,
           orderType: bookingForm.orderType,
+          objectType: bookingForm.objectType,
         })
         .then((res) => {
           if (res.success) setPricingEstimate(res.data);
@@ -248,18 +254,12 @@ export default function BookShipmentTab({
     bookingForm.heightCm,
     bookingForm.paymentType,
     bookingForm.orderType,
+    bookingForm.objectType,
   ]);
 
   const handleConfirmBooking = async () => {
     if (!bookingForm.pickupAddress.trim() || !bookingForm.dropAddress.trim()) {
       Alert.alert("Missing Addresses", "Please fill in both pickup and drop addresses.");
-      return;
-    }
-    if (!pickupCoords?.lat || !pickupCoords?.lng || !dropCoords?.lat || !dropCoords?.lng) {
-      Alert.alert(
-        "Verify Map Addresses",
-        "Please select accurate Pickup and Drop addresses from map suggestions (or Use GPS) so addresses are verified."
-      );
       return;
     }
     if (pricingEstimate?.error) {
@@ -284,6 +284,7 @@ export default function BookShipmentTab({
           heightCm: Number(bookingForm.heightCm) || 10,
           paymentType: bookingForm.paymentType,
           orderType: bookingForm.orderType,
+          objectType: bookingForm.objectType,
         });
         if (res.success) {
           currentEstimate = res.data;
@@ -295,8 +296,8 @@ export default function BookShipmentTab({
         }
       } catch (err) {
         Alert.alert(
-          "Zone Error",
-          err.message || "Addresses are outside our active operational zones."
+          "Pricing Error",
+          err.message || "Failed to calculate shipment costs."
         );
         setSubmitting(false);
         return;
@@ -319,6 +320,7 @@ export default function BookShipmentTab({
         heightCm: Number(bookingForm.heightCm) || 10,
         paymentType: bookingForm.paymentType,
         orderType: bookingForm.orderType,
+        objectType: bookingForm.objectType,
         totalAmount: Number(currentEstimate?.totalAmount || 0),
       });
 
@@ -332,6 +334,7 @@ export default function BookShipmentTab({
           heightCm: "10",
           paymentType: "PREPAID",
           orderType: "B2C",
+          objectType: "Other",
         });
         setPickupCoords(null);
         setDropCoords(null);
@@ -353,6 +356,9 @@ export default function BookShipmentTab({
   const selectedOrderTypeLabel =
     ORDER_TYPE_OPTIONS.find((t) => t.value === bookingForm.orderType)?.label ||
     bookingForm.orderType;
+  const selectedObjectTypeLabel =
+    OBJECT_TYPE_OPTIONS.find((o) => o.value === bookingForm.objectType)?.label ||
+    bookingForm.objectType;
 
   return (
     <View
@@ -729,6 +735,30 @@ export default function BookShipmentTab({
           </View>
         </View>
 
+        <View style={styles.fieldGroup}>
+          <Text style={[styles.label, { color: theme.textSecondary }]}>
+            Object Type (Category Base Price)
+          </Text>
+          <TouchableOpacity
+            style={[
+              styles.selectBtn,
+              {
+                backgroundColor: theme.bgCard,
+                borderColor: theme.border,
+              },
+            ]}
+            onPress={() => setPickerModal("objectType")}
+          >
+            <Text
+              style={[styles.selectText, { color: theme.textPrimary }]}
+              numberOfLines={1}
+            >
+              {selectedObjectTypeLabel}
+            </Text>
+            <ChevronDown size={15} color={theme.textMuted} />
+          </TouchableOpacity>
+        </View>
+
         {/* Estimation Box */}
         {pricingEstimate && (
           <View
@@ -756,7 +786,31 @@ export default function BookShipmentTab({
                 </View>
                 <View style={styles.estRow}>
                   <Text style={{ color: theme.textMuted, fontSize: 12 }}>
-                    Delivery Charge:
+                    Category Base ({pricingEstimate.objectType || bookingForm.objectType}):
+                  </Text>
+                  <Text style={{ color: theme.textPrimary, fontWeight: "700", fontSize: 12 }}>
+                    ₹{pricingEstimate.categoryBasePrice ?? pricingEstimate.aiPricing?.categoryBasePrice ?? 0}
+                  </Text>
+                </View>
+                <View style={styles.estRow}>
+                  <Text style={{ color: theme.textMuted, fontSize: 12 }}>
+                    Existing Predicted Cost:
+                  </Text>
+                  <Text style={{ color: theme.textPrimary, fontWeight: "700", fontSize: 12 }}>
+                    ₹{pricingEstimate.predictedCost ?? pricingEstimate.aiPricing?.predictedCost ?? pricingEstimate.baseDeliveryCharge}
+                  </Text>
+                </View>
+                <View style={styles.estRow}>
+                  <Text style={{ color: theme.textMuted, fontSize: 12 }}>
+                    Distance Charge ({pricingEstimate.aiPricing?.telemetry?.distanceKm ?? "—"} km):
+                  </Text>
+                  <Text style={{ color: theme.textPrimary, fontWeight: "700", fontSize: 12 }}>
+                    ₹{pricingEstimate.distanceCharge ?? pricingEstimate.aiPricing?.distanceCharge ?? 30}
+                  </Text>
+                </View>
+                <View style={styles.estRow}>
+                  <Text style={{ color: theme.textMuted, fontSize: 12 }}>
+                    Delivery Charge (Total):
                   </Text>
                   <Text style={{ color: theme.textPrimary, fontWeight: "700", fontSize: 12 }}>
                     ₹{pricingEstimate.deliveryCharge}
@@ -774,7 +828,7 @@ export default function BookShipmentTab({
                     }}
                   >
                     <Text style={{ fontSize: 11, fontWeight: "800", color: theme.primary }}>
-                      AI Pricing ({pricingEstimate.aiPricing.telemetry?.distanceKm} km •{" "}
+                      Automated Pricing ({pricingEstimate.aiPricing.telemetry?.distanceKm} km •{" "}
                       {pricingEstimate.aiPricing.telemetry?.trafficLevel} Traffic •{" "}
                       {pricingEstimate.aiPricing.telemetry?.sizeCategory})
                     </Text>
@@ -905,43 +959,58 @@ export default function BookShipmentTab({
             ]}
           >
             <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>
-              {pickerModal === "payment" ? "Select Payment Mode" : "Select Consignment Type"}
+              {pickerModal === "payment"
+                ? "Select Payment Mode"
+                : pickerModal === "objectType"
+                ? "Select Object Type"
+                : "Select Consignment Type"}
             </Text>
-            {(pickerModal === "payment" ? PAYMENT_OPTIONS : ORDER_TYPE_OPTIONS).map((opt) => {
-              const isSelected =
-                pickerModal === "payment"
-                  ? bookingForm.paymentType === opt.value
-                  : bookingForm.orderType === opt.value;
-              return (
-                <TouchableOpacity
-                  key={opt.value}
-                  style={[
-                    styles.modalOption,
-                    { borderBottomColor: theme.border },
-                    isSelected && { backgroundColor: theme.primaryLight },
-                  ]}
-                  onPress={() => {
-                    if (pickerModal === "payment") {
-                      setBookingForm((prev) => ({ ...prev, paymentType: opt.value }));
-                    } else {
-                      setBookingForm((prev) => ({ ...prev, orderType: opt.value }));
-                    }
-                    setPickerModal(null);
-                  }}
-                >
-                  <Text
-                    style={{
-                      color: theme.textPrimary,
-                      fontWeight: isSelected ? "700" : "500",
-                      fontSize: 14,
+            <ScrollView style={{ maxHeight: 360 }}>
+              {(pickerModal === "payment"
+                ? PAYMENT_OPTIONS
+                : pickerModal === "objectType"
+                ? OBJECT_TYPE_OPTIONS
+                : ORDER_TYPE_OPTIONS
+              ).map((opt) => {
+                const isSelected =
+                  pickerModal === "payment"
+                    ? bookingForm.paymentType === opt.value
+                    : pickerModal === "objectType"
+                    ? bookingForm.objectType === opt.value
+                    : bookingForm.orderType === opt.value;
+                return (
+                  <TouchableOpacity
+                    key={opt.value}
+                    style={[
+                      styles.modalOption,
+                      { borderBottomColor: theme.border },
+                      isSelected && { backgroundColor: theme.primaryLight },
+                    ]}
+                    onPress={() => {
+                      if (pickerModal === "payment") {
+                        setBookingForm((prev) => ({ ...prev, paymentType: opt.value }));
+                      } else if (pickerModal === "objectType") {
+                        setBookingForm((prev) => ({ ...prev, objectType: opt.value }));
+                      } else {
+                        setBookingForm((prev) => ({ ...prev, orderType: opt.value }));
+                      }
+                      setPickerModal(null);
                     }}
                   >
-                    {opt.label}
-                  </Text>
-                  {isSelected && <Check size={16} color={theme.primary} />}
-                </TouchableOpacity>
-              );
-            })}
+                    <Text
+                      style={{
+                        color: theme.textPrimary,
+                        fontWeight: isSelected ? "700" : "500",
+                        fontSize: 14,
+                      }}
+                    >
+                      {opt.label}
+                    </Text>
+                    {isSelected && <Check size={16} color={theme.primary} />}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
           </View>
         </TouchableOpacity>
       </Modal>

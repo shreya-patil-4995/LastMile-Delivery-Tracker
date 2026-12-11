@@ -36,6 +36,8 @@ import StatusBadge from "../StatusBadge";
 import { SelectField, SelectPickerModal } from "../SelectPickerModal";
 import { fetchMapAddressSuggestions } from "../../utils/addressAndVision";
 import LiveCameraDimensionModal from "../LiveCameraDimensionModal";
+import AssignAgentModal from "./AssignAgentModal";
+import { OBJECT_TYPE_OPTIONS } from "../../utils/objectTypes";
 
 const TRACK_STEPS = [
   { label: "Order Created", key: "PENDING" },
@@ -86,12 +88,8 @@ export default function AdminOrdersModule({
   const [typeFilter, setTypeFilter] = useState("");
   const [paymentFilter, setPaymentFilter] = useState("");
   const [customerFilter, setCustomerFilter] = useState("");
-  const [zoneFilter, setZoneFilter] = useState("");
 
   const [customers, setCustomers] = useState([]);
-  const [zones, setZones] = useState([]);
-  const [areas, setAreas] = useState([]);
-  const [agents, setAgents] = useState([]);
 
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -113,8 +111,6 @@ export default function AdminOrdersModule({
 
   const [newOrder, setNewOrder] = useState({
     customerId: prefilledCustomerId ? String(prefilledCustomerId) : "",
-    pickupAreaId: "",
-    dropAreaId: "",
     pickupAddress: "",
     dropAddress: "",
     lengthCm: "",
@@ -122,11 +118,11 @@ export default function AdminOrdersModule({
     heightCm: "",
     actualWeight: "",
     orderType: "B2C",
+    objectType: "Other",
     paymentType: "PREPAID",
     customDeliveryCharge: "",
     customCodCharge: "",
   });
-  const [selectedAgentId, setSelectedAgentId] = useState("");
   const [overrideStatus, setOverrideStatus] = useState("PENDING");
   const [statusRemarks, setStatusRemarks] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
@@ -148,21 +144,15 @@ export default function AdminOrdersModule({
 
   useEffect(() => {
     loadOrders();
-  }, [page, statusFilter, typeFilter, paymentFilter, customerFilter, zoneFilter, searchQuery, failedOnly]);
+  }, [page, statusFilter, typeFilter, paymentFilter, customerFilter, searchQuery, failedOnly]);
 
   async function loadDropdowns() {
     try {
-      const [custRes, zonesRes, areasRes, agentsRes, configRes] = await Promise.all([
+      const [custRes, configRes] = await Promise.all([
         api.getCustomers(),
-        api.getZones(),
-        api.getAreas(),
-        api.getAgents(),
         api.getConfig().catch(() => ({ success: false })),
       ]);
       if (custRes.success) setCustomers(custRes.data);
-      if (zonesRes.success) setZones(zonesRes.data);
-      if (areasRes.success) setAreas(areasRes.data);
-      if (agentsRes.success) setAgents(agentsRes.data);
       if (configRes?.success && configRes.geoapifyApiKey) setGeoapifyKey(configRes.geoapifyApiKey);
     } catch (err) {
       console.error("Error loading dropdowns:", err);
@@ -184,13 +174,6 @@ export default function AdminOrdersModule({
         let list = res.data.orders;
         if (typeFilter) list = list.filter((o) => o.orderType === typeFilter);
         if (paymentFilter) list = list.filter((o) => o.paymentType === paymentFilter);
-        if (zoneFilter) {
-          list = list.filter(
-            (o) =>
-              o.pickupZoneId === Number(zoneFilter) ||
-              o.dropZoneId === Number(zoneFilter)
-          );
-        }
         setOrders(list);
         setTotal(res.data.total);
         setTotalPages(res.data.totalPages);
@@ -206,8 +189,6 @@ export default function AdminOrdersModule({
     setErrorMessage("");
     if (
       !newOrder.customerId ||
-      !newOrder.pickupAreaId ||
-      !newOrder.dropAreaId ||
       !newOrder.pickupAddress.trim() ||
       !newOrder.dropAddress.trim() ||
       !newOrder.lengthCm ||
@@ -219,27 +200,21 @@ export default function AdminOrdersModule({
       return;
     }
 
-    if (!pickupCoords?.lat || !pickupCoords?.lng || !dropCoords?.lat || !dropCoords?.lng) {
-      setErrorMessage("Please select verified Pickup and Drop addresses from map suggestions.");
-      return;
-    }
-
     try {
       const res = await api.createOrder({
         customerId: Number(newOrder.customerId),
-        pickupAreaId: Number(newOrder.pickupAreaId),
-        dropAreaId: Number(newOrder.dropAreaId),
         pickupAddress: newOrder.pickupAddress.trim(),
         dropAddress: newOrder.dropAddress.trim(),
-        pickupLat: pickupCoords.lat,
-        pickupLng: pickupCoords.lng,
-        dropLat: dropCoords.lat,
-        dropLng: dropCoords.lng,
+        pickupLat: pickupCoords?.lat,
+        pickupLng: pickupCoords?.lng,
+        dropLat: dropCoords?.lat,
+        dropLng: dropCoords?.lng,
         lengthCm: Number(newOrder.lengthCm),
         widthCm: Number(newOrder.widthCm),
         heightCm: Number(newOrder.heightCm),
         actualWeight: Number(newOrder.actualWeight),
         orderType: newOrder.orderType,
+        objectType: newOrder.objectType,
         paymentType: newOrder.paymentType,
         ...(newOrder.customDeliveryCharge !== ""
           ? { customDeliveryCharge: Number(newOrder.customDeliveryCharge) }
@@ -260,8 +235,6 @@ export default function AdminOrdersModule({
         setVisionResult(null);
         setNewOrder({
           customerId: "",
-          pickupAreaId: "",
-          dropAreaId: "",
           pickupAddress: "",
           dropAddress: "",
           lengthCm: "",
@@ -269,6 +242,7 @@ export default function AdminOrdersModule({
           heightCm: "",
           actualWeight: "",
           orderType: "B2C",
+          objectType: "Other",
           paymentType: "PREPAID",
           customDeliveryCharge: "",
           customCodCharge: "",
@@ -316,34 +290,38 @@ export default function AdminOrdersModule({
       widthCm: String(data.widthCm),
       heightCm: String(data.heightCm),
       actualWeight: prev.actualWeight || String(data.estimatedWeightKg),
+      objectType: data.objectType || prev.objectType,
     }));
   };
 
   const handleCalculateAdminQuote = async () => {
     setErrorMessage("");
     if (
-      !newOrder.pickupAreaId ||
-      !newOrder.dropAreaId ||
+      !newOrder.pickupAddress.trim() ||
+      !newOrder.dropAddress.trim() ||
       !newOrder.lengthCm ||
       !newOrder.widthCm ||
       !newOrder.heightCm ||
       !newOrder.actualWeight
     ) {
-      setErrorMessage("Select areas, dimensions, and weight first to compute AI quote.");
+      setErrorMessage("Enter pickup/drop addresses, dimensions, and weight first to compute automated quote.");
       return;
     }
     try {
       setEstimatingQuote(true);
       const res = await api.estimateOrderCharges({
-        pickupAreaId: Number(newOrder.pickupAreaId),
-        dropAreaId: Number(newOrder.dropAreaId),
         pickupAddress: newOrder.pickupAddress,
         dropAddress: newOrder.dropAddress,
+        pickupLat: pickupCoords?.lat,
+        pickupLng: pickupCoords?.lng,
+        dropLat: dropCoords?.lat,
+        dropLng: dropCoords?.lng,
         lengthCm: Number(newOrder.lengthCm),
         widthCm: Number(newOrder.widthCm),
         heightCm: Number(newOrder.heightCm),
         actualWeight: Number(newOrder.actualWeight),
         orderType: newOrder.orderType,
+        objectType: newOrder.objectType,
         paymentType: newOrder.paymentType,
       });
       if (res.success && res.data) {
@@ -355,7 +333,7 @@ export default function AdminOrdersModule({
         }));
       }
     } catch (err) {
-      setErrorMessage(err.message || "Failed to evaluate AI quote.");
+      setErrorMessage(err.message || "Failed to evaluate automated quote.");
     } finally {
       setEstimatingQuote(false);
     }
@@ -386,34 +364,6 @@ export default function AdminOrdersModule({
       }
     } catch (err) {
       Alert.alert("Error", err.message || "Failed to update order price.");
-    }
-  };
-
-  const handleAssignAgent = async () => {
-    if (!selectedAgentId || !selectedOrder) return;
-    try {
-      const res = await api.assignAgent(selectedOrder.id, Number(selectedAgentId));
-      if (res.success) {
-        setAssignAgentOpen(false);
-        loadOrders();
-        if (detailsOpen) viewDetails(selectedOrder.id);
-      }
-    } catch (err) {
-      Alert.alert("Error", err.message || "Error assigning agent.");
-    }
-  };
-
-  const handleAutoAssign = async () => {
-    if (!selectedOrder) return;
-    try {
-      const res = await api.assignAgent(selectedOrder.id, "auto");
-      if (res.success) {
-        setAssignAgentOpen(false);
-        loadOrders();
-        if (detailsOpen) viewDetails(selectedOrder.id);
-      }
-    } catch (err) {
-      Alert.alert("Error", err.message || "Error auto-assigning agent.");
     }
   };
 
@@ -520,32 +470,6 @@ export default function AdminOrdersModule({
             setPage(1);
           },
         };
-      case "zoneFilter":
-        return {
-          title: "Filter by Zone",
-          options: [
-            { value: "", label: "All Zones" },
-            ...zones.map((z) => ({ value: String(z.id), label: z.name })),
-          ],
-          selectedValue: zoneFilter,
-          onSelect: (v) => {
-            setZoneFilter(v);
-            setPage(1);
-          },
-        };
-      case "assignAgent":
-        return {
-          title: "Available Fleet Agents",
-          options: agents.map((a) => ({
-            value: String(a.id),
-            label: `${a.firstName} ${a.lastName} (${a.phone})${
-              !a.agentProfile?.availability ? " - Busy/Offline" : ""
-            }`,
-            disabled: !a.agentProfile?.availability,
-          })),
-          selectedValue: selectedAgentId,
-          onSelect: (v) => setSelectedAgentId(v),
-        };
       case "overrideStatus":
         return {
           title: "Select Logistics Stage",
@@ -563,26 +487,6 @@ export default function AdminOrdersModule({
           selectedValue: newOrder.customerId,
           onSelect: (v) => setNewOrder({ ...newOrder, customerId: v }),
         };
-      case "newPickupArea":
-        return {
-          title: "Pickup Hub Area",
-          options: areas.map((a) => ({
-            value: String(a.id),
-            label: `${a.name} (${a.pincode})`,
-          })),
-          selectedValue: newOrder.pickupAreaId,
-          onSelect: (v) => setNewOrder({ ...newOrder, pickupAreaId: v }),
-        };
-      case "newDropArea":
-        return {
-          title: "Drop Hub Area",
-          options: areas.map((a) => ({
-            value: String(a.id),
-            label: `${a.name} (${a.pincode})`,
-          })),
-          selectedValue: newOrder.dropAreaId,
-          onSelect: (v) => setNewOrder({ ...newOrder, dropAreaId: v }),
-        };
       case "newOrderType":
         return {
           title: "Client Segment",
@@ -592,6 +496,13 @@ export default function AdminOrdersModule({
           ],
           selectedValue: newOrder.orderType,
           onSelect: (v) => setNewOrder({ ...newOrder, orderType: v }),
+        };
+      case "newObjectType":
+        return {
+          title: "Object Type (Category Base Price)",
+          options: OBJECT_TYPE_OPTIONS.map((o) => ({ value: o.value, label: o.label })),
+          selectedValue: newOrder.objectType,
+          onSelect: (v) => setNewOrder({ ...newOrder, objectType: v }),
         };
       case "newPaymentType":
         return {
@@ -716,16 +627,6 @@ export default function AdminOrdersModule({
               theme={theme}
             />
           </View>
-          <View style={{ width: "48%", flexGrow: 1 }}>
-            <SelectField
-              valueLabel={
-                zones.find((z) => String(z.id) === String(zoneFilter))?.name ||
-                "All Zones"
-              }
-              onPress={() => setActivePicker("zoneFilter")}
-              theme={theme}
-            />
-          </View>
         </View>
 
         <Text style={{ fontSize: 12, fontWeight: "700", color: theme.textMuted }}>
@@ -770,9 +671,8 @@ export default function AdminOrdersModule({
                   : "System User"}
               </Text>
 
-              <Text style={{ fontSize: 11, color: theme.textSecondary }}>
-                {order.pickupZone?.name || `Zone ${order.pickupZoneId}`} ➔{" "}
-                {order.dropZone?.name || `Zone ${order.dropZoneId}`} • {order.orderType} •{" "}
+              <Text style={{ fontSize: 11, color: theme.textSecondary }} numberOfLines={2}>
+                {order.pickupAddressLine} ➔ {order.dropAddressLine} • {order.orderType} •{" "}
                 <Text
                   style={{
                     fontWeight: "700",
@@ -809,7 +709,6 @@ export default function AdminOrdersModule({
                     ]}
                     onPress={() => {
                       setSelectedOrder(order);
-                      setSelectedAgentId("");
                       setAssignAgentOpen(true);
                     }}
                   >
@@ -836,9 +735,6 @@ export default function AdminOrdersModule({
                     style={[styles.iconBtn, { backgroundColor: theme.bgCard, borderColor: theme.border }]}
                     onPress={() => {
                       setSelectedOrder(order);
-                      setSelectedAgentId(
-                        order.assignedAgentId ? String(order.assignedAgentId) : ""
-                      );
                       setAssignAgentOpen(true);
                     }}
                   >
@@ -985,7 +881,6 @@ export default function AdminOrdersModule({
                       <TouchableOpacity
                         style={[styles.primaryBtn, { backgroundColor: theme.primary }]}
                         onPress={() => {
-                          setSelectedAgentId("");
                           setAssignAgentOpen(true);
                         }}
                       >
@@ -1006,13 +901,11 @@ export default function AdminOrdersModule({
                     <Text style={{ fontWeight: "700", color: theme.status.OUT_FOR_DELIVERY.text }}>
                       PICKUP:{" "}
                     </Text>
-                    {selectedOrder.pickupAddressLine} (Pincode: {selectedOrder.pickupPincode}, Hub:{" "}
-                    {selectedOrder.pickupZone?.name})
+                    {selectedOrder.pickupAddressLine} (Pincode: {selectedOrder.pickupPincode})
                   </Text>
                   <Text style={{ fontSize: 12, color: theme.textPrimary, marginTop: 6 }}>
                     <Text style={{ fontWeight: "700", color: theme.status.FAILED.text }}>DROP: </Text>
-                    {selectedOrder.dropAddressLine} (Pincode: {selectedOrder.dropPincode}, Hub:{" "}
-                    {selectedOrder.dropZone?.name})
+                    {selectedOrder.dropAddressLine} (Pincode: {selectedOrder.dropPincode})
                   </Text>
                 </View>
 
@@ -1104,6 +997,50 @@ export default function AdminOrdersModule({
                   ) : (
                     <Text style={{ fontSize: 12, color: theme.textMuted }}>
                       No tracking updates found.
+                    </Text>
+                  )}
+                </View>
+
+                <View style={{ gap: 8 }}>
+                  <Text style={{ fontSize: 13, fontWeight: "800", color: theme.textPrimary }}>
+                    Agent Assignment History
+                  </Text>
+                  {selectedOrder.assignmentHistory && selectedOrder.assignmentHistory.length > 0 ? (
+                    selectedOrder.assignmentHistory.map((entry) => (
+                      <View
+                        key={entry.id}
+                        style={[
+                          styles.subBox,
+                          { backgroundColor: theme.bgApp, borderColor: theme.border },
+                        ]}
+                      >
+                        <View style={styles.rowBetween}>
+                          <Text style={{ fontWeight: "700", fontSize: 12, color: theme.textPrimary }}>
+                            {entry.agent
+                              ? `${entry.agent.firstName} ${entry.agent.lastName}`
+                              : `Agent #${entry.agentId}`}{" "}
+                            ({entry.assignmentMode}
+                            {entry.score != null ? ` • ${Number(entry.score).toFixed(1)}/100` : ""})
+                          </Text>
+                          <Text style={{ fontSize: 10, color: theme.textMuted }}>
+                            {new Date(entry.createdAt).toLocaleString()}
+                          </Text>
+                        </View>
+                        {!!entry.overrideReason && (
+                          <Text style={{ fontSize: 11, color: "#b45309", marginTop: 3, fontWeight: "600" }}>
+                            Override: {entry.overrideReason}
+                          </Text>
+                        )}
+                        {Array.isArray(entry.selectionReasons) && entry.selectionReasons.length > 0 && (
+                          <Text style={{ fontSize: 11, color: theme.textSecondary, marginTop: 3 }}>
+                            {entry.selectionReasons.join(" • ")}
+                          </Text>
+                        )}
+                      </View>
+                    ))
+                  ) : (
+                    <Text style={{ fontSize: 12, color: theme.textMuted }}>
+                      No assignment history recorded yet.
                     </Text>
                   )}
                 </View>
@@ -1242,11 +1179,11 @@ export default function AdminOrdersModule({
                   </Text>
                   <Text style={{ fontSize: 12, color: theme.textPrimary }}>
                     <Text style={{ fontWeight: "700" }}>Pickup: </Text>
-                    {selectedOrder.pickupAddressLine} (Zone: {selectedOrder.pickupZone?.name})
+                    {selectedOrder.pickupAddressLine}
                   </Text>
                   <Text style={{ fontSize: 12, color: theme.textPrimary }}>
                     <Text style={{ fontWeight: "700" }}>Delivery: </Text>
-                    {selectedOrder.dropAddressLine} (Zone: {selectedOrder.dropZone?.name})
+                    {selectedOrder.dropAddressLine}
                   </Text>
                   <KvRow
                     label="Billable Weight"
@@ -1312,88 +1249,19 @@ export default function AdminOrdersModule({
         </View>
       </Modal>
 
-      {/* Assign Agent Modal */}
-      <Modal
+      {/* Intelligent Assign Agent Modal */}
+      <AssignAgentModal
         visible={assignAgentOpen && !!selectedOrder}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setAssignAgentOpen(false)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View
-            style={[
-              styles.modalCard,
-              { backgroundColor: theme.bgCard, borderColor: theme.border },
-            ]}
-          >
-            <View style={[styles.modalHeader, { borderBottomColor: theme.border }]}>
-              <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>
-                Assign Agent - {selectedOrder?.orderNumber}
-              </Text>
-              <TouchableOpacity onPress={() => setAssignAgentOpen(false)}>
-                <Text style={{ fontSize: 16, color: theme.textMuted }}>✕</Text>
-              </TouchableOpacity>
-            </View>
-
-            <View style={{ padding: 16, gap: 10 }}>
-              <SelectField
-                label="Available Fleet Agents"
-                placeholder="-- Choose Agent --"
-                valueLabel={
-                  agents.find((a) => String(a.id) === String(selectedAgentId))
-                    ? `${agents.find((a) => String(a.id) === String(selectedAgentId)).firstName} ${
-                        agents.find((a) => String(a.id) === String(selectedAgentId)).lastName
-                      }`
-                    : ""
-                }
-                onPress={() => setActivePicker("assignAgent")}
-                theme={theme}
-              />
-              <Text style={{ fontSize: 11, color: theme.textMuted }}>
-                Only available agents are eligible for instant courier dispatches.
-              </Text>
-            </View>
-
-            <View
-              style={[
-                styles.modalFooter,
-                { borderTopColor: theme.border, justifyContent: "space-between", flexWrap: "wrap" },
-              ]}
-            >
-              <TouchableOpacity
-                style={[styles.secondaryBtn, { backgroundColor: theme.primaryLight, borderColor: theme.border }]}
-                onPress={handleAutoAssign}
-              >
-                <Text style={{ color: theme.primary, fontWeight: "700", fontSize: 12 }}>
-                  Auto-Assign
-                </Text>
-              </TouchableOpacity>
-              <View style={{ flexDirection: "row", gap: 8 }}>
-                <TouchableOpacity
-                  style={[styles.secondaryBtn, { backgroundColor: theme.bgApp, borderColor: theme.border }]}
-                  onPress={() => setAssignAgentOpen(false)}
-                >
-                  <Text style={{ color: theme.textSecondary, fontWeight: "600", fontSize: 12 }}>
-                    Cancel
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  disabled={!selectedAgentId}
-                  style={[
-                    styles.primaryBtn,
-                    { backgroundColor: theme.primary, opacity: selectedAgentId ? 1 : 0.5 },
-                  ]}
-                  onPress={handleAssignAgent}
-                >
-                  <Text style={{ color: theme.textActiveItem, fontWeight: "700", fontSize: 12 }}>
-                    Assign Driver
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          </View>
-        </View>
-      </Modal>
+        order={selectedOrder}
+        onClose={() => setAssignAgentOpen(false)}
+        onAssigned={(updatedOrder) => {
+          loadOrders();
+          if (detailsOpen && updatedOrder?.id) {
+            viewDetails(updatedOrder.id);
+          }
+        }}
+        theme={theme}
+      />
 
       {/* Status Override Modal */}
       <Modal
@@ -1520,38 +1388,13 @@ export default function AdminOrdersModule({
                 theme={theme}
               />
 
-              <View style={styles.row2}>
-                <View style={{ flex: 1 }}>
-                  <SelectField
-                    label="Pickup Hub Area *"
-                    placeholder="-- Choose Area --"
-                    valueLabel={
-                      areas.find((a) => String(a.id) === String(newOrder.pickupAreaId))?.name
-                    }
-                    onPress={() => setActivePicker("newPickupArea")}
-                    theme={theme}
-                  />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <SelectField
-                    label="Drop Hub Area *"
-                    placeholder="-- Choose Area --"
-                    valueLabel={
-                      areas.find((a) => String(a.id) === String(newOrder.dropAreaId))?.name
-                    }
-                    onPress={() => setActivePicker("newDropArea")}
-                    theme={theme}
-                  />
-                </View>
-              </View>
-
               <View>
                 <View style={styles.rowBetween}>
                   <Text style={[styles.label, { color: theme.textSecondary }]}>
-                    Detailed Pickup Address *
+                    Pickup Address *
                   </Text>
-                  <Text style={{ fontSize: 10, fontWeight: "700", color: pickupCoords?.lat ? "#10b981" : theme.status.PENDING.dot }}>
-                    {pickupCoords?.lat ? "✓ Verified on Map" : "Select map suggestion"}
+                  <Text style={{ fontSize: 10, fontWeight: "700", color: pickupCoords?.lat ? "#10b981" : theme.textMuted }}>
+                    {pickupCoords?.lat ? "✓ Map Coordinates Set" : "Optional: pick map suggestion"}
                   </Text>
                 </View>
                 <TextInput
@@ -1582,10 +1425,10 @@ export default function AdminOrdersModule({
               <View>
                 <View style={styles.rowBetween}>
                   <Text style={[styles.label, { color: theme.textSecondary }]}>
-                    Detailed Drop Address *
+                    Drop Address *
                   </Text>
-                  <Text style={{ fontSize: 10, fontWeight: "700", color: dropCoords?.lat ? "#10b981" : theme.status.PENDING.dot }}>
-                    {dropCoords?.lat ? "✓ Verified on Map" : "Select map suggestion"}
+                  <Text style={{ fontSize: 10, fontWeight: "700", color: dropCoords?.lat ? "#10b981" : theme.textMuted }}>
+                    {dropCoords?.lat ? "✓ Map Coordinates Set" : "Optional: pick map suggestion"}
                   </Text>
                 </View>
                 <TextInput
@@ -1729,12 +1572,22 @@ export default function AdminOrdersModule({
                 </View>
               </View>
 
+              <SelectField
+                label="Object Type (Category Base Price) *"
+                valueLabel={
+                  OBJECT_TYPE_OPTIONS.find((o) => o.value === newOrder.objectType)?.label ||
+                  newOrder.objectType
+                }
+                onPress={() => setActivePicker("newObjectType")}
+                theme={theme}
+              />
+
               <View style={[styles.subBox, { backgroundColor: theme.bgApp, borderColor: theme.border, gap: 8 }]}>
                 <View style={styles.rowBetween}>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
                     <Sparkles size={13} color={theme.primary} />
                     <Text style={{ fontSize: 12, fontWeight: "800", color: theme.textPrimary }}>
-                      AI Quote & Price Override
+                      Automated Quote & Override
                     </Text>
                   </View>
                   <TouchableOpacity
@@ -1743,7 +1596,7 @@ export default function AdminOrdersModule({
                     disabled={estimatingQuote}
                   >
                     <Text style={{ fontSize: 11, fontWeight: "700", color: theme.primary }}>
-                      {estimatingQuote ? "Evaluating..." : "Get AI Quote"}
+                      {estimatingQuote ? "Evaluating..." : "Automated Quote"}
                     </Text>
                   </TouchableOpacity>
                 </View>
@@ -1751,7 +1604,10 @@ export default function AdminOrdersModule({
                 {adminQuote?.aiPricing && (
                   <View style={{ padding: 8, borderRadius: 4, backgroundColor: theme.bgCard, borderWidth: 1, borderColor: theme.border, gap: 3 }}>
                     <Text style={{ fontSize: 11, fontWeight: "700", color: theme.primary }}>
-                      {adminQuote.aiPricing.mode} • {adminQuote.aiPricing.telemetry?.distanceKm} km • {adminQuote.aiPricing.telemetry?.trafficLevel} Traffic • ₹{adminQuote.totalAmount}
+                      {adminQuote.objectType || newOrder.objectType} • {adminQuote.aiPricing.telemetry?.distanceKm} km ({adminQuote.aiPricing.telemetry?.trafficLevel}) • ₹{adminQuote.totalAmount}
+                    </Text>
+                    <Text style={{ fontSize: 10, color: theme.textSecondary }}>
+                      Category ₹{adminQuote.categoryBasePrice ?? adminQuote.aiPricing.categoryBasePrice} + Predicted ₹{adminQuote.predictedCost ?? adminQuote.aiPricing.predictedCost} + Distance ₹{adminQuote.distanceCharge ?? adminQuote.aiPricing.distanceCharge}
                     </Text>
                     <Text style={{ fontSize: 10, color: theme.textMuted, fontStyle: "italic" }}>
                       {adminQuote.aiPricing.reasoningSummary}
@@ -1765,7 +1621,7 @@ export default function AdminOrdersModule({
                     <TextInput
                       style={[styles.input, { backgroundColor: theme.bgCard, borderColor: theme.border, color: theme.textPrimary }]}
                       keyboardType="decimal-pad"
-                      placeholder="Auto AI Price"
+                      placeholder="Auto-Calculated"
                       placeholderTextColor={theme.textMuted}
                       value={newOrder.customDeliveryCharge}
                       onChangeText={(v) => setNewOrder({ ...newOrder, customDeliveryCharge: v })}
@@ -1776,7 +1632,7 @@ export default function AdminOrdersModule({
                     <TextInput
                       style={[styles.input, { backgroundColor: theme.bgCard, borderColor: theme.border, color: theme.textPrimary }]}
                       keyboardType="decimal-pad"
-                      placeholder="Auto AI Policy"
+                      placeholder="Auto Policy Fee"
                       placeholderTextColor={theme.textMuted}
                       value={newOrder.customCodCharge}
                       onChangeText={(v) => setNewOrder({ ...newOrder, customCodCharge: v })}

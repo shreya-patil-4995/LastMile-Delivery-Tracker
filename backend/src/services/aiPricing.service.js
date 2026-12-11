@@ -7,12 +7,84 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const POLICY_FILE_PATH = path.resolve(__dirname, "../config/ai-pricing-policy.json");
 
+export const OBJECT_TYPE_BASE_PRICES = {
+    "Electronics": 200,
+    "Clothing & Apparel": 50,
+    "Documents & Stationery": 40,
+    "Home Appliances": 150,
+    "Furniture & Home Decor": 250,
+    "Food & Groceries": 60,
+    "Beauty & Personal Care": 80,
+    "Sports & Fitness": 120,
+    "Medical & Healthcare": 100,
+    "Other": 100
+};
+
+export const DISTANCE_FARE_RULE = {
+    minimumDistanceKm: 1.5,
+    minimumFare: 30,
+    additionalPerKmRate: 20
+};
+
+export const normalizeObjectType = (rawValue) => {
+    const cleaned = String(rawValue || "").trim();
+    if (!cleaned) return "Other";
+
+    const lower = cleaned.toLowerCase();
+    for (const key of Object.keys(OBJECT_TYPE_BASE_PRICES)) {
+        if (key.toLowerCase() === lower) return key;
+    }
+
+    if (/(laptop|phone|mobile|tablet|camera|monitor|tv|headphone|speaker|charger|electronic|gadget|computer|router)/i.test(lower)) {
+        return "Electronics";
+    }
+    if (/(cloth|apparel|shirt|pant|dress|shoe|footwear|jacket|garment|textile|fashion|wear)/i.test(lower)) {
+        return "Clothing & Apparel";
+    }
+    if (/(document|paper|file|book|notebook|stationery|envelope|letter|passport|folder|pen)/i.test(lower)) {
+        return "Documents & Stationery";
+    }
+    if (/(appliance|microwave|mixer|toaster|iron|kettle|vacuum|fridge|washer|heater|fan|blender)/i.test(lower)) {
+        return "Home Appliances";
+    }
+    if (/(furniture|chair|table|desk|sofa|lamp|decor|shelf|mirror|cushion|frame|wood|cabinet)/i.test(lower)) {
+        return "Furniture & Home Decor";
+    }
+    if (/(food|grocer|snack|fruit|vegetable|meal|drink|beverage|bakery|sweet|spice|milk|coffee)/i.test(lower)) {
+        return "Food & Groceries";
+    }
+    if (/(beauty|cosmetic|skincare|perfume|shampoo|cream|makeup|lotion|soap|hygiene|grooming)/i.test(lower)) {
+        return "Beauty & Personal Care";
+    }
+    if (/(sport|fitness|gym|dumbbell|yoga|ball|racket|bat|cycle|helmet|treadmill|athletic)/i.test(lower)) {
+        return "Sports & Fitness";
+    }
+    if (/(medic|health|pharma|pill|tablet|capsule|first aid|thermometer|mask|bandage|clinic|syrup)/i.test(lower)) {
+        return "Medical & Healthcare";
+    }
+    return "Other";
+};
+
+export const getCategoryBasePrice = (objectType) => {
+    const canonical = normalizeObjectType(objectType);
+    return OBJECT_TYPE_BASE_PRICES[canonical] ?? OBJECT_TYPE_BASE_PRICES.Other;
+};
+
+/** Computes dynamic distance fare: ₹30 minimum for first 1.5 km, then ₹20/km thereafter. */
+export const calculateDistanceCharge = (distanceKm) => {
+    const km = Math.max(0, Number(distanceKm) || 0);
+    if (km <= DISTANCE_FARE_RULE.minimumDistanceKm) {
+        return DISTANCE_FARE_RULE.minimumFare;
+    }
+    const extraKm = km - DISTANCE_FARE_RULE.minimumDistanceKm;
+    return round2(DISTANCE_FARE_RULE.minimumFare + extraKm * DISTANCE_FARE_RULE.additionalPerKmRate);
+};
+
 export const DEFAULT_AI_PRICING_POLICY = {
     enabled: true,
     model: "gemini-2.5-flash",
     baseRatePerKg: 10,
     b2bRatePerKg: 8,
-    interZoneBaseFee: 25,
     defaultCodCharge: 50,
     distanceRatePerKm: 6,
     trafficMaxSurgePct: 35,
@@ -22,7 +94,7 @@ export const DEFAULT_AI_PRICING_POLICY = {
     minMultiplier: 0.85,
     maxMultiplier: 1.75,
     adminCustomInstructions:
-        "Balance fair last-mile margins with customer affordability. Apply calibrated adjustments for route distance, traffic congestion, heavy or bulky parcel volume, inter-zone routing, and courier fleet availability.",
+        "Balance fair last-mile margins with customer affordability. Apply calibrated adjustments for route distance, traffic congestion, heavy or bulky parcel volume, and courier fleet availability.",
     updatedAt: null
 };
 
@@ -66,12 +138,6 @@ const normalizePolicy = (raw = {}) => {
             DEFAULT_AI_PRICING_POLICY.b2bRatePerKg,
             1,
             500
-        ),
-        interZoneBaseFee: sanitizeNumber(
-            raw.interZoneBaseFee,
-            DEFAULT_AI_PRICING_POLICY.interZoneBaseFee,
-            0,
-            1000
         ),
         defaultCodCharge: sanitizeNumber(
             raw.defaultCodCharge,
@@ -150,7 +216,7 @@ export const resetAiPricingPolicy = async () => {
     return reset;
 };
 
-const haversineKm = (lat1, lng1, lat2, lng2) => {
+export const haversineKm = (lat1, lng1, lat2, lng2) => {
     const toRad = (deg) => (deg * Math.PI) / 180;
     const R = 6371;
     const dLat = toRad(lat2 - lat1);
@@ -206,25 +272,30 @@ const getRouteMetrics = async ({
     pickupLat,
     pickupLng,
     dropLat,
-    dropLng,
-    pickupArea,
-    dropArea,
-    isInterZone
+    dropLng
 }) => {
-    const pLat = Number(pickupLat ?? pickupArea?.latitude);
-    const pLng = Number(pickupLng ?? pickupArea?.longitude);
-    const dLat = Number(dropLat ?? dropArea?.latitude);
-    const dLng = Number(dropLng ?? dropArea?.longitude);
+    const pLat = Number(pickupLat);
+    const pLng = Number(pickupLng);
+    const dLat = Number(dropLat);
+    const dLng = Number(dropLng);
 
     const hasCoords =
+        pickupLat !== null &&
+        pickupLat !== undefined &&
+        pickupLng !== null &&
+        pickupLng !== undefined &&
+        dropLat !== null &&
+        dropLat !== undefined &&
+        dropLng !== null &&
+        dropLng !== undefined &&
         Number.isFinite(pLat) &&
         Number.isFinite(pLng) &&
         Number.isFinite(dLat) &&
         Number.isFinite(dLng);
 
     const timeCtx = getISTTimeContext();
-    let distanceKm = isInterZone ? 14.5 : 5.5;
-    let durationMinutes = isInterZone ? 36 : 16;
+    let distanceKm = 8.0;
+    let durationMinutes = 22;
     let trafficLevel = timeCtx.baseTrafficLevel;
     let trafficSource = "IST_TIME_OF_DAY_MODEL";
 
@@ -311,12 +382,11 @@ const classifyPackage = ({
     };
 };
 
-const getZoneDemandSnapshot = async (pickupZoneId) => {
+const getFleetDemandSnapshot = async () => {
     try {
         const [activePickupOrders, availablePickupAgents] = await Promise.all([
             prisma.order.count({
                 where: {
-                    pickupZoneId: Number(pickupZoneId),
                     status: {
                         in: ["PENDING", "ASSIGNED", "PICKED_UP", "IN_TRANSIT", "OUT_FOR_DELIVERY"]
                     }
@@ -324,7 +394,6 @@ const getZoneDemandSnapshot = async (pickupZoneId) => {
             }),
             prisma.agentProfile.count({
                 where: {
-                    currentZoneId: Number(pickupZoneId),
                     availability: true
                 }
             })
@@ -349,22 +418,16 @@ const getZoneDemandSnapshot = async (pickupZoneId) => {
 const round2 = (n) => Math.round(Number(n) * 100) / 100;
 
 export const computeBaseTariffFromPolicy = ({
-    pickupZoneId,
-    dropZoneId,
     orderType,
     paymentType,
     billableWeight,
     policy
 }) => {
-    const isInterZone = Number(pickupZoneId) !== Number(dropZoneId);
     const ratePerKg =
         orderType === "B2B"
             ? Number(policy.b2bRatePerKg ?? DEFAULT_AI_PRICING_POLICY.b2bRatePerKg)
             : Number(policy.baseRatePerKg ?? DEFAULT_AI_PRICING_POLICY.baseRatePerKg);
-    const interZoneFee = isInterZone
-        ? Number(policy.interZoneBaseFee ?? DEFAULT_AI_PRICING_POLICY.interZoneBaseFee)
-        : 0;
-    const baseDeliveryCharge = round2(ratePerKg * Number(billableWeight) + interZoneFee);
+    const baseDeliveryCharge = round2(ratePerKg * Number(billableWeight));
     const codCharge =
         paymentType === "COD"
             ? round2(policy.defaultCodCharge ?? DEFAULT_AI_PRICING_POLICY.defaultCodCharge)
@@ -379,13 +442,13 @@ const buildDeterministicPricing = ({
     pkg,
     demand,
     policy,
-    isInterZone,
     mode,
-    reasonPrefix
+    reasonPrefix,
+    objectType
 }) => {
-    const freeRadiusKm = isInterZone ? 8 : 4;
-    const extraKm = Math.max(0, route.distanceKm - freeRadiusKm);
-    const distanceAdjustment = round2(extraKm * policy.distanceRatePerKm);
+    const resolvedObjectType = normalizeObjectType(objectType);
+    const categoryBasePrice = getCategoryBasePrice(resolvedObjectType);
+    const distanceCharge = calculateDistanceCharge(route.distanceKm);
 
     const trafficPctMap = {
         LOW: 0,
@@ -416,9 +479,8 @@ const buildDeterministicPricing = ({
 
     const fuelOpsSurcharge = round2((baseDeliveryCharge * policy.fuelSurchargePct) / 100);
 
-    const rawTotal =
+    const rawPredicted =
         baseDeliveryCharge +
-        distanceAdjustment +
         trafficSurcharge +
         sizeWeightHandling +
         demandSurge +
@@ -426,7 +488,8 @@ const buildDeterministicPricing = ({
 
     const minAllowed = round2(baseDeliveryCharge * policy.minMultiplier);
     const maxAllowed = round2(baseDeliveryCharge * policy.maxMultiplier);
-    const recommendedDeliveryCharge = round2(Math.min(maxAllowed, Math.max(minAllowed, rawTotal)));
+    const predictedCost = round2(Math.min(maxAllowed, Math.max(minAllowed, rawPredicted)));
+    const recommendedDeliveryCharge = round2(categoryBasePrice + predictedCost + distanceCharge);
     const deltaFromBase = round2(recommendedDeliveryCharge - baseDeliveryCharge);
     const deltaPct =
         baseDeliveryCharge > 0 ? round2((deltaFromBase / baseDeliveryCharge) * 100) : 0;
@@ -435,6 +498,10 @@ const buildDeterministicPricing = ({
         mode,
         model: policy.model,
         aiUsed: false,
+        objectType: resolvedObjectType,
+        categoryBasePrice,
+        predictedCost,
+        distanceCharge,
         baseDeliveryCharge: round2(baseDeliveryCharge),
         recommendedDeliveryCharge,
         codCharge: round2(codCharge),
@@ -443,17 +510,15 @@ const buildDeterministicPricing = ({
         deltaPct,
         multiplierApplied:
             baseDeliveryCharge > 0
-                ? Number((recommendedDeliveryCharge / baseDeliveryCharge).toFixed(2))
+                ? Number((predictedCost / baseDeliveryCharge).toFixed(2))
                 : 1,
         confidenceScore: 0.78,
-        reasoningSummary: `${reasonPrefix}: ${route.distanceKm} km ${
-            isInterZone ? "inter-zone" : "intra-zone"
-        } route, ${route.trafficLevel.toLowerCase()} traffic (${route.istTimeLabel}), ${pkg.sizeCategory
-            .toLowerCase()
-            .replace("_", " ")} parcel (${pkg.billableWeight} kg billable), and ${demand.demandLevel.toLowerCase()} zone demand.`,
+        reasoningSummary: `${reasonPrefix}: ${resolvedObjectType} (₹${categoryBasePrice}) + predicted tariff (₹${predictedCost}) + ${route.distanceKm} km route fare (₹${distanceCharge}), ${route.trafficLevel.toLowerCase()} traffic (${route.istTimeLabel}), and ${demand.demandLevel.toLowerCase()} fleet demand.`,
         factorBreakdown: {
+            categoryBasePrice,
+            predictedCost,
             baseZoneCharge: round2(baseDeliveryCharge),
-            distanceAdjustment,
+            distanceAdjustment: distanceCharge,
             trafficSurcharge,
             sizeWeightHandling,
             demandSurge,
@@ -467,10 +532,10 @@ const callGeminiPricingModel = async ({
     baseDeliveryCharge,
     codCharge,
     orderType,
+    objectType,
     paymentType,
-    pickupZoneName,
-    dropZoneName,
-    isInterZone,
+    pickupAddress,
+    dropAddress,
     route,
     pkg,
     demand
@@ -480,6 +545,10 @@ const callGeminiPricingModel = async ({
         return null;
     }
 
+    const resolvedObjectType = normalizeObjectType(objectType);
+    const categoryBasePrice = getCategoryBasePrice(resolvedObjectType);
+    const distanceCharge = calculateDistanceCharge(route.distanceKm);
+
     const minAllowed = round2(baseDeliveryCharge * policy.minMultiplier);
     const maxAllowed = round2(baseDeliveryCharge * policy.maxMultiplier);
     const modelName = policy.model || "gemini-2.5-flash";
@@ -487,20 +556,21 @@ const callGeminiPricingModel = async ({
     const promptPayload = {
         role: "Last-mile delivery dynamic pricing AI agent (India INR currency)",
         adminPolicy: {
-            distanceRatePerKmINR: policy.distanceRatePerKm,
             trafficMaxSurgePct: policy.trafficMaxSurgePct,
             heavySizeHandlingFeeINR: policy.heavySizeHandlingFee,
             fuelSurchargePct: policy.fuelSurchargePct,
             demandSurgeMaxPct: policy.demandSurgeMaxPct,
-            minAllowedDeliveryChargeINR: minAllowed,
-            maxAllowedDeliveryChargeINR: maxAllowed,
+            minAllowedPredictedCostINR: minAllowed,
+            maxAllowedPredictedCostINR: maxAllowed,
             adminCustomInstructions: policy.adminCustomInstructions
         },
         shipmentContext: {
-            pickupZone: pickupZoneName,
-            dropZone: dropZoneName,
-            isInterZone,
+            pickupAddress: pickupAddress || "Pickup Location",
+            dropAddress: dropAddress || "Drop Location",
             orderType,
+            objectType: resolvedObjectType,
+            categoryBasePriceINR: categoryBasePrice,
+            distanceFareINR: distanceCharge,
             paymentType,
             baseRateCardDeliveryChargeINR: round2(baseDeliveryCharge),
             codFeeINR: round2(codCharge),
@@ -517,13 +587,13 @@ const callGeminiPricingModel = async ({
             actualWeightKg: pkg.actualWeight,
             volumetricWeightKg: pkg.volumetricWeight,
             billableWeightKg: pkg.billableWeight,
-            activeOrdersInPickupZone: demand.activePickupOrders,
-            availableAgentsInPickupZone: demand.availablePickupAgents,
-            zoneDemandLevel: demand.demandLevel
+            activeOrdersInFleet: demand.activePickupOrders,
+            availableAgentsInFleet: demand.availablePickupAgents,
+            fleetDemandLevel: demand.demandLevel
         },
         instructions: [
-            "Compute a fair, transparent, mathematically consistent deliveryCharge (excluding COD fee) using baseRateCardDeliveryChargeINR plus individual factor adjustments.",
-            "Sum of baseZoneCharge + distanceAdjustment + trafficSurcharge + sizeWeightHandling + demandSurge + fuelOpsSurcharge should approximately equal recommendedDeliveryCharge.",
+            "Compute ONLY the predicted parcel/operations delivery cost (recommendedDeliveryCharge) excluding categoryBasePriceINR, distanceFareINR, and codFeeINR, which are added deterministically afterward.",
+            "Set distanceAdjustment = 0 in factorBreakdown because route distance fare is computed separately via the ₹30 + ₹20/km rule.",
             `recommendedDeliveryCharge MUST stay within [${minAllowed}, ${maxAllowed}].`,
             "Keep reasoningSummary concise (max 2 sentences) explaining the key cost drivers in plain business English."
         ]
@@ -597,37 +667,44 @@ const callGeminiPricingModel = async ({
     }
 
     const parsed = JSON.parse(text);
-    const clampedDelivery = round2(
+    const predictedCost = round2(
         Math.min(maxAllowed, Math.max(minAllowed, Number(parsed.recommendedDeliveryCharge) || baseDeliveryCharge))
     );
+    const recommendedDeliveryCharge = round2(categoryBasePrice + predictedCost + distanceCharge);
 
     const fb = parsed.factorBreakdown || {};
     const normalizedBreakdown = {
+        categoryBasePrice,
+        predictedCost,
         baseZoneCharge: round2(baseDeliveryCharge),
-        distanceAdjustment: round2(fb.distanceAdjustment || 0),
+        distanceAdjustment: distanceCharge,
         trafficSurcharge: round2(fb.trafficSurcharge || 0),
         sizeWeightHandling: round2(fb.sizeWeightHandling || 0),
         demandSurge: round2(fb.demandSurge || 0),
         fuelOpsSurcharge: round2(fb.fuelOpsSurcharge || 0)
     };
 
-    const deltaFromBase = round2(clampedDelivery - baseDeliveryCharge);
+    const deltaFromBase = round2(recommendedDeliveryCharge - baseDeliveryCharge);
     const deltaPct =
         baseDeliveryCharge > 0 ? round2((deltaFromBase / baseDeliveryCharge) * 100) : 0;
 
     return {
-        mode: "GEMINI_AI",
+        mode: "AUTOMATED_PRICING",
         model: modelName,
         aiUsed: true,
+        objectType: resolvedObjectType,
+        categoryBasePrice,
+        predictedCost,
+        distanceCharge,
         baseDeliveryCharge: round2(baseDeliveryCharge),
-        recommendedDeliveryCharge: clampedDelivery,
+        recommendedDeliveryCharge,
         codCharge: round2(codCharge),
-        totalAmount: round2(clampedDelivery + codCharge),
+        totalAmount: round2(recommendedDeliveryCharge + codCharge),
         deltaFromBase,
         deltaPct,
         multiplierApplied:
             baseDeliveryCharge > 0
-                ? Number((clampedDelivery / baseDeliveryCharge).toFixed(2))
+                ? Number((predictedCost / baseDeliveryCharge).toFixed(2))
                 : 1,
         confidenceScore: sanitizeNumber(parsed.confidenceScore, 0.9, 0.1, 1.0),
         reasoningSummary: String(parsed.reasoningSummary || "").trim(),
@@ -636,8 +713,8 @@ const callGeminiPricingModel = async ({
 };
 
 export const evaluateShipmentPriceWithAI = async ({
-    pickupArea,
-    dropArea,
+    pickupAddress = "",
+    dropAddress = "",
     pickupLat,
     pickupLng,
     dropLat,
@@ -649,26 +726,27 @@ export const evaluateShipmentPriceWithAI = async ({
     volumetricWeight,
     billableWeight,
     orderType,
+    objectType = "Other",
     paymentType,
     baseDeliveryCharge,
     codCharge,
     skipCache = false
 }) => {
     const policy = await getAiPricingPolicy();
-    const isInterZone = pickupArea.zoneId !== dropArea.zoneId;
+    const resolvedObjectType = normalizeObjectType(objectType);
+    const categoryBasePrice = getCategoryBasePrice(resolvedObjectType);
 
     const [route, demand] = await Promise.all([
         getRouteMetrics({
             pickupLat,
             pickupLng,
             dropLat,
-            dropLng,
-            pickupArea,
-            dropArea,
-            isInterZone
+            dropLng
         }),
-        getZoneDemandSnapshot(pickupArea.zoneId)
+        getFleetDemandSnapshot()
     ]);
+
+    const distanceCharge = calculateDistanceCharge(route.distanceKm);
 
     const pkg = classifyPackage({
         lengthCm,
@@ -690,30 +768,41 @@ export const evaluateShipmentPriceWithAI = async ({
         volumeCcm: pkg.volumeCcm,
         maxDimensionCm: pkg.maxDimensionCm,
         billableWeight: pkg.billableWeight,
-        isInterZone,
         activePickupOrders: demand.activePickupOrders,
         availablePickupAgents: demand.availablePickupAgents,
-        demandLevel: demand.demandLevel
+        demandLevel: demand.demandLevel,
+        objectType: resolvedObjectType
     };
 
     if (!policy.enabled) {
+        const predictedCost = round2(baseDeliveryCharge);
+        const finalDeliveryCharge = round2(categoryBasePrice + predictedCost + distanceCharge);
         return {
             mode: "RATE_CARD_ONLY",
             model: policy.model,
             aiUsed: false,
+            objectType: resolvedObjectType,
+            categoryBasePrice,
+            predictedCost,
+            distanceCharge,
             baseDeliveryCharge: round2(baseDeliveryCharge),
-            recommendedDeliveryCharge: round2(baseDeliveryCharge),
+            recommendedDeliveryCharge: finalDeliveryCharge,
             codCharge: round2(codCharge),
-            totalAmount: round2(baseDeliveryCharge + codCharge),
-            deltaFromBase: 0,
-            deltaPct: 0,
+            totalAmount: round2(finalDeliveryCharge + codCharge),
+            deltaFromBase: round2(finalDeliveryCharge - baseDeliveryCharge),
+            deltaPct:
+                baseDeliveryCharge > 0
+                    ? round2(((finalDeliveryCharge - baseDeliveryCharge) / baseDeliveryCharge) * 100)
+                    : 0,
             multiplierApplied: 1,
             confidenceScore: 1,
             reasoningSummary:
-                "AI Dynamic Pricing is paused by Admin. Baseline policy tariff applied.",
+                "Dynamic pricing automation is paused by Admin. Final Cost = Category Base Price + Baseline Tariff + Distance Charge.",
             factorBreakdown: {
+                categoryBasePrice,
+                predictedCost,
                 baseZoneCharge: round2(baseDeliveryCharge),
-                distanceAdjustment: 0,
+                distanceAdjustment: distanceCharge,
                 trafficSurcharge: 0,
                 sizeWeightHandling: 0,
                 demandSurge: 0,
@@ -724,16 +813,13 @@ export const evaluateShipmentPriceWithAI = async ({
     }
 
     const cacheKey = JSON.stringify({
-        pZ: pickupArea.zoneId,
-        dZ: dropArea.zoneId,
-        pA: pickupArea.id,
-        dA: dropArea.id,
-        dist: Math.round(route.distanceKm),
+        dist: route.distanceKm,
         t: route.trafficLevel,
         d: demand.demandLevel,
         sz: pkg.sizeCategory,
         bw: Math.round(pkg.billableWeight * 10),
         ot: orderType,
+        obj: resolvedObjectType,
         pt: paymentType,
         base: round2(baseDeliveryCharge),
         pUpd: policy.updatedAt
@@ -753,10 +839,10 @@ export const evaluateShipmentPriceWithAI = async ({
             baseDeliveryCharge,
             codCharge,
             orderType,
+            objectType: resolvedObjectType,
             paymentType,
-            pickupZoneName: pickupArea.zone?.name || `Zone ${pickupArea.zoneId}`,
-            dropZoneName: dropArea.zone?.name || `Zone ${dropArea.zoneId}`,
-            isInterZone,
+            pickupAddress,
+            dropAddress,
             route,
             pkg,
             demand
@@ -773,8 +859,8 @@ export const evaluateShipmentPriceWithAI = async ({
             pkg,
             demand,
             policy,
-            isInterZone,
-            mode: "FALLBACK_POLICY",
+            objectType: resolvedObjectType,
+            mode: "CALIBRATED_FALLBACK",
             reasonPrefix: "Policy-calibrated pricing"
         });
     }

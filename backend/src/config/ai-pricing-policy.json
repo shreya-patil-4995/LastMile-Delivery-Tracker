@@ -8,6 +8,6 @@
   "demandSurgeMaxPct": 20,
   "minMultiplier": 0.85,
   "maxMultiplier": 1.75,
-  "adminCustomInstructions": "Balance fair last-mile margins with customer affordability. Apply calibrated adjustments for route distance, traffic congestion, heavy or bulky parcel volume, inter-zone routing, and courier fleet availability.",
+  "adminCustomInstructions": "Balance fair last-mile margins with customer affordability. Apply calibrated adjustments for route distance, traffic congestion, heavy or bulky parcel volume, and courier fleet availability.",
   "updatedAt": "2026-12-09T10:30:43.287Z"
 }

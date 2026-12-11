@@ -86,6 +86,10 @@ model User {
   // Rescheduled orders
   reassignedOrders Reschedule[] @relation("ReassignedAgent")
 
+  // Intelligent assignment history
+  agentAssignmentHistory AssignmentHistory[] @relation("AgentAssignmentHistory")
+  adminAssignmentHistory AssignmentHistory[] @relation("AdminAssignmentHistory")
+
   @@index([role])
 }
 
@@ -132,97 +136,11 @@ model AgentProfile {
 
   availability Boolean @default(true)
 
-  currentZoneId Int?
-
-  currentZone Zone? @relation("AgentZone", fields: [currentZoneId], references: [id])
-
   location AgentLocation?
 
   createdAt DateTime @default(now())
 
   updatedAt DateTime @updatedAt
-}
-
-/////////////////////////
-// ZONES
-/////////////////////////
-model Zone {
-  id Int @id @default(autoincrement())
-
-  name String @unique
-
-  description String?
-
-  areas Area[]
-
-  agents AgentProfile[] @relation("AgentZone")
-
-  pickupOrders Order[] @relation("PickupZone")
-
-  dropOrders Order[] @relation("DropZone")
-
-  pickupRates RateCard[] @relation("PickupRate")
-
-  dropRates RateCard[] @relation("DropRate")
-
-  createdAt DateTime @default(now())
-
-  updatedAt DateTime @updatedAt
-}
-
-/////////////////////////
-// AREAS
-/////////////////////////
-
-model Area {
-  id Int @id @default(autoincrement())
-
-  name String
-
-  pincode String
-
-  latitude Float?
-
-  longitude Float?
-
-  zoneId Int
-
-  zone Zone @relation(fields: [zoneId], references: [id])
-
-  @@unique([name, zoneId])
-  @@index([zoneId])
-}
-
-/////////////////////////
-// RATE CARD
-/////////////////////////
-
-model RateCard {
-  id Int @id @default(autoincrement())
-
-  pickupZoneId Int
-
-  dropZoneId Int
-
-  pickupZone Zone @relation("PickupRate", fields: [pickupZoneId], references: [id])
-
-  dropZone Zone @relation("DropRate", fields: [dropZoneId], references: [id])
-
-  orderType OrderType
-
-  ratePerKg Decimal @db.Decimal(10, 2)
-
-  codCharge Decimal @db.Decimal(10, 2)
-
-  effectiveFrom DateTime @default(now())
-
-  createdAt DateTime @default(now())
-
-  updatedAt DateTime @updatedAt
-
-  @@unique([pickupZoneId, dropZoneId, orderType])
-  @@index([pickupZoneId])
-  @@index([dropZoneId])
 }
 
 /////////////////////////
@@ -250,13 +168,13 @@ model Order {
 
   dropPincode String
 
-  pickupZoneId Int
+  pickupLat Float?
 
-  pickupZone Zone @relation("PickupZone", fields: [pickupZoneId], references: [id])
+  pickupLng Float?
 
-  dropZoneId Int
+  dropLat Float?
 
-  dropZone Zone @relation("DropZone", fields: [dropZoneId], references: [id])
+  dropLng Float?
 
   lengthCm Decimal @db.Decimal(8, 2)
 
@@ -272,6 +190,8 @@ model Order {
 
   orderType OrderType
 
+  objectType String @default("Other")
+
   paymentType PaymentType
 
   deliveryCharge Decimal @db.Decimal(10, 2)
@@ -282,7 +202,13 @@ model Order {
 
   status OrderStatus @default(PENDING)
 
+  customerRating   Int?
+  customerFeedback String?
+  ratedAt          DateTime?
+
   trackingHistory TrackingHistory[]
+
+  assignmentHistory AssignmentHistory[]
 
   notifications Notification[]
 
@@ -295,8 +221,6 @@ model Order {
   @@index([status])
   @@index([customerId])
   @@index([assignedAgentId])
-  @@index([pickupZoneId])
-  @@index([dropZoneId])
 }
 
 /////////////////////////
@@ -394,4 +318,27 @@ model AgentLocation {
   longitude Float
 
   lastSeen DateTime @default(now())
+}
+
+/////////////////////////
+// ASSIGNMENT HISTORY
+/////////////////////////
+model AssignmentHistory {
+  id               Int      @id @default(autoincrement())
+  orderId          Int
+  order            Order    @relation(fields: [orderId], references: [id])
+  agentId          Int
+  agent            User     @relation("AgentAssignmentHistory", fields: [agentId], references: [id])
+  assignedById     Int
+  assignedBy       User     @relation("AdminAssignmentHistory", fields: [assignedById], references: [id])
+  previousAgentId  Int?
+  assignmentMode   String
+  score            Float?
+  scoreBreakdown   Json?
+  selectionReasons Json?
+  overrideReason   String?
+  createdAt        DateTime @default(now())
+
+  @@index([orderId])
+  @@index([agentId])
 }

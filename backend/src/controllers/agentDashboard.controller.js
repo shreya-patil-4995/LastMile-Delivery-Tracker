@@ -1,17 +1,33 @@
 import prisma from "../config/prisma.js";
 import { sendOrderStatusEmail } from "../services/email.service.js";
+import { invalidateOrdersCache } from "../services/order.service.js";
+import { invalidateAuthUserCache } from "../middleware/auth.middleware.js";
+import {
+  closeChatSessionForOrder,
+  syncChatMilestoneForOrder,
+} from "../services/deliveryChat.service.js";
+
+const SAFE_AGENT_SELECT = {
+  id: true,
+  firstName: true,
+  lastName: true,
+  email: true,
+  phone: true,
+  role: true,
+  isActive: true,
+  createdAt: true,
+  agentProfile: {
+    include: {
+      location: true
+    }
+  }
+};
 
 export const getAgentProfile = async (req, res) => {
   try {
     const agent = await prisma.user.findUnique({
       where: { id: req.user.id },
-      include: {
-        agentProfile: {
-          include: {
-            location: true
-          }
-        }
-      }
+      select: SAFE_AGENT_SELECT
     });
 
     if (!agent) {
@@ -29,32 +45,30 @@ export const updateAgentProfile = async (req, res) => {
   try {
     const { firstName, lastName, phone, vehicleNumber, licenseNumber } = req.body;
 
-    await prisma.user.update({
-      where: { id: req.user.id },
-      data: {
-        firstName,
-        lastName,
-        phone
-      }
-    });
+    await Promise.all([
+      prisma.user.update({
+        where: { id: req.user.id },
+        data: {
+          firstName,
+          lastName,
+          phone
+        }
+      }),
+      prisma.agentProfile.update({
+        where: { userId: req.user.id },
+        data: {
+          vehicleNumber,
+          licenseNumber
+        }
+      }),
+    ]);
 
-    await prisma.agentProfile.update({
-      where: { userId: req.user.id },
-      data: {
-        vehicleNumber,
-        licenseNumber
-      }
-    });
+    invalidateAuthUserCache(req.user.id);
+    invalidateOrdersCache();
 
     const updated = await prisma.user.findUnique({
       where: { id: req.user.id },
-      include: {
-        agentProfile: {
-          include: {
-            location: true
-          }
-        }
-      }
+      select: SAFE_AGENT_SELECT
     });
 
     return res.status(200).json({ success: true, data: updated });
@@ -98,6 +112,8 @@ export const updateAgentAvailability = async (req, res) => {
       include: { location: true }
     });
 
+    invalidateOrdersCache();
+
     return res.status(200).json({ success: true, data: updatedProfile });
   } catch (error) {
     console.error(error);
@@ -111,7 +127,12 @@ export const getAgentOrders = async (req, res) => {
       where: { assignedAgentId: req.user.id },
       orderBy: { createdAt: "desc" },
       include: {
-        customer: true,
+        customer: {
+          select: { id: true, firstName: true, lastName: true, email: true, phone: true }
+        },
+        receiverCustomer: {
+          select: { id: true, firstName: true, lastName: true, email: true, phone: true }
+        },
         trackingHistory: {
           orderBy: { createdAt: "desc" }
         }
@@ -156,7 +177,7 @@ export const getAgentOrderById = async (req, res) => {
 
 export const updateAgentOrderStatus = async (req, res) => {
   try {
-    const { status, remarks } = req.body;
+    const { status, remarks, deliveredToName, deliveryConfirmationNote } = req.body;
     const orderId = Number(req.params.id);
 
     // Verify order ownership
@@ -171,11 +192,33 @@ export const updateAgentOrderStatus = async (req, res) => {
       return res.status(404).json({ success: false, message: "Order not found or not assigned to you." });
     }
 
-    // Update order status
+    const isDelivered = status === "DELIVERED";
+    const confirmedRecipient = isDelivered
+      ? String(deliveredToName || "").trim() || order.receiverName || "Recipient"
+      : null;
+    const confirmationNote = isDelivered
+      ? String(deliveryConfirmationNote || remarks || "").trim() ||
+        `Confirmed delivery to ${confirmedRecipient}`
+      : null;
+
+    // Update order status & delivery confirmation if delivered
     const updatedOrder = await prisma.order.update({
       where: { id: orderId },
-      data: { status }
+      data: {
+        status,
+        ...(isDelivered
+          ? {
+              deliveredToName: confirmedRecipient,
+              deliveryConfirmedAt: new Date(),
+              deliveryConfirmationNote: confirmationNote
+            }
+          : {})
+      }
     });
+
+    const historyRemarks = isDelivered
+      ? `${remarks ? `${remarks} — ` : ""}Delivered & confirmed with ${confirmedRecipient}`
+      : remarks || `Driver updated status to ${status}`;
 
     // Create tracking history log
     await prisma.trackingHistory.create({
@@ -183,19 +226,35 @@ export const updateAgentOrderStatus = async (req, res) => {
         orderId,
         status,
         updatedById: req.user.id,
-        remarks: remarks || `Driver updated status to ${status}`
+        remarks: historyRemarks
       }
     });
 
-    // Create notification for Customer
+    // Notify booking customer
     await prisma.notification.create({
       data: {
         userId: order.customerId,
         orderId,
         type: "SMS",
-        message: `Status update for order ${order.orderNumber}: Now ${status}. (${remarks || "Driver transit status update."})`
+        message: isDelivered
+          ? `Order ${order.orderNumber} delivered & confirmed with ${confirmedRecipient}.`
+          : `Status update for order ${order.orderNumber}: Now ${status}. (${historyRemarks})`
       }
     });
+
+    // Notify linked receiver account if distinct from booking customer
+    if (order.receiverCustomerId && order.receiverCustomerId !== order.customerId) {
+      await prisma.notification.create({
+        data: {
+          userId: order.receiverCustomerId,
+          orderId,
+          type: "SMS",
+          message: isDelivered
+            ? `Your incoming order ${order.orderNumber} has been delivered to ${confirmedRecipient}.`
+            : `Incoming order ${order.orderNumber} status: ${status}. (${historyRemarks})`
+        }
+      });
+    }
 
     // Create notification for Agent
     await prisma.notification.create({
@@ -207,13 +266,29 @@ export const updateAgentOrderStatus = async (req, res) => {
       }
     });
 
-    // Trigger email notification
-    sendOrderStatusEmail(orderId, status, remarks || `Driver updated status to ${status}`).catch(err => console.error("Email dispatch failed:", err));
+    // Trigger email notification to sender, receiver & customer
+    sendOrderStatusEmail(orderId, status, historyRemarks).catch(err => console.error("Email dispatch failed:", err));
 
     const io = req.app.get("io");
     if (io) {
       io.emit("order:status", { orderId: updatedOrder.id, status: updatedOrder.status });
     }
+
+    if (status === "DELIVERED" || status === "CANCELLED") {
+      await closeChatSessionForOrder(orderId, {
+        status,
+        reason: historyRemarks,
+        io
+      }).catch((err) => console.error("Chat session close failed:", err));
+    } else {
+      await syncChatMilestoneForOrder(orderId, {
+        status,
+        remarks: historyRemarks,
+        io
+      }).catch((err) => console.error("Chat milestone sync failed:", err));
+    }
+
+    invalidateOrdersCache();
 
     return res.status(200).json({ success: true, data: updatedOrder });
   } catch (error) {
@@ -293,6 +368,8 @@ export const updateAgentLocation = async (req, res) => {
         lastSeen: now
       });
     }
+
+    invalidateOrdersCache();
 
     return res.status(200).json({ success: true, data: location });
   } catch (error) {

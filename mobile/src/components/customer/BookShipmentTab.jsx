@@ -19,6 +19,7 @@ import {
 } from "../../utils/location";
 import { fetchMapAddressSuggestions } from "../../utils/addressAndVision";
 import LiveCameraDimensionModal from "../LiveCameraDimensionModal";
+import AiEtaCard from "../AiEtaCard";
 import { OBJECT_TYPE_OPTIONS } from "../../utils/objectTypes";
 
 const PAYMENT_OPTIONS = [
@@ -38,7 +39,13 @@ export default function BookShipmentTab({
   onOrderCreated,
 }) {
   const [bookingForm, setBookingForm] = useState({
+    senderName: `${user?.firstName || ""} ${user?.lastName || ""}`.trim(),
+    senderPhone: user?.phone || "",
+    senderEmail: user?.email || "",
     pickupAddress: "",
+    receiverName: "",
+    receiverPhone: "",
+    receiverEmail: "",
     dropAddress: "",
     actualWeight: "1.0",
     lengthCm: "10",
@@ -258,8 +265,33 @@ export default function BookShipmentTab({
   ]);
 
   const handleConfirmBooking = async () => {
+    const senderName = bookingForm.senderName.trim();
+    const senderPhone = bookingForm.senderPhone.trim();
+    const senderEmail = bookingForm.senderEmail.trim();
+    const receiverName = bookingForm.receiverName.trim();
+    const receiverPhone = bookingForm.receiverPhone.trim();
+    const receiverEmail = bookingForm.receiverEmail.trim();
+    const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+    if (senderName.length < 2 || senderPhone.replace(/\D/g, "").length < 7 || !emailRe.test(senderEmail)) {
+      Alert.alert(
+        "Invalid Sender Details",
+        "Please enter valid Sender Name, Contact Number (7+ digits), and Email."
+      );
+      return;
+    }
+    if (receiverName.length < 2 || receiverPhone.replace(/\D/g, "").length < 7 || !emailRe.test(receiverEmail)) {
+      Alert.alert(
+        "Invalid Receiver Details",
+        "Please enter valid Receiver Name, Contact Number (7+ digits), and Email."
+      );
+      return;
+    }
     if (!bookingForm.pickupAddress.trim() || !bookingForm.dropAddress.trim()) {
-      Alert.alert("Missing Addresses", "Please fill in both pickup and drop addresses.");
+      Alert.alert(
+        "Missing Addresses",
+        "Please fill in both Sender pickup address and Receiver delivery address."
+      );
       return;
     }
     if (pricingEstimate?.error) {
@@ -308,6 +340,14 @@ export default function BookShipmentTab({
       setSubmitting(true);
       const res = await api.createOrder({
         customerId: user.id,
+        senderName,
+        senderPhone,
+        senderEmail,
+        senderAddress: bookingForm.pickupAddress.trim(),
+        receiverName,
+        receiverPhone,
+        receiverEmail,
+        receiverAddress: bookingForm.dropAddress.trim(),
         pickupAddress: bookingForm.pickupAddress.trim(),
         dropAddress: bookingForm.dropAddress.trim(),
         pickupLat: pickupCoords?.lat,
@@ -326,7 +366,13 @@ export default function BookShipmentTab({
 
       if (res.success) {
         setBookingForm({
+          senderName: `${user?.firstName || ""} ${user?.lastName || ""}`.trim(),
+          senderPhone: user?.phone || "",
+          senderEmail: user?.email || "",
           pickupAddress: "",
+          receiverName: "",
+          receiverPhone: "",
+          receiverEmail: "",
           dropAddress: "",
           actualWeight: "1.0",
           lengthCm: "10",
@@ -375,170 +421,326 @@ export default function BookShipmentTab({
       </View>
 
       <View style={styles.form}>
-        {/* Pickup Full Address */}
-        <View style={[styles.formGroup, { zIndex: 20 }]}>
+        {/* SENDER DETAILS (PICKUP PARTY) */}
+        <View
+          style={{
+            padding: 12,
+            borderRadius: 8,
+            borderWidth: 1,
+            borderColor: theme.border,
+            backgroundColor: theme.bgApp,
+            gap: 10,
+            zIndex: 20,
+          }}
+        >
           <View style={styles.labelRow}>
-            <Text style={[styles.label, { color: theme.textSecondary, marginBottom: 0 }]}>
-              Pickup Full Address *
+            <Text style={{ fontSize: 11, fontWeight: "800", color: theme.primary }}>
+              SENDER DETAILS (PICKUP PARTY)
             </Text>
             <TouchableOpacity
               style={[
                 styles.gpsBtn,
-                { backgroundColor: theme.bgApp, borderColor: theme.border },
+                { backgroundColor: theme.bgCard, borderColor: theme.border },
               ]}
-              onPress={() => handleUseCurrentGps("pickup")}
-              disabled={locatingType === "pickup"}
+              onPress={() =>
+                setBookingForm((prev) => ({
+                  ...prev,
+                  senderName: `${user?.firstName || ""} ${user?.lastName || ""}`.trim(),
+                  senderPhone: user?.phone || "",
+                  senderEmail: user?.email || "",
+                }))
+              }
             >
-              {locatingType === "pickup" ? (
-                <ActivityIndicator size="small" color={theme.primary} />
-              ) : (
-                <>
-                  <LocateFixed size={12} color={theme.primary} />
-                  <Text style={[styles.gpsBtnText, { color: theme.primary }]}>
-                    Use GPS
-                  </Text>
-                </>
-              )}
+              <Text style={[styles.gpsBtnText, { color: theme.primary }]}>
+                Use My Profile
+              </Text>
             </TouchableOpacity>
           </View>
-          <TextInput
-            style={[
-              styles.input,
-              {
-                backgroundColor: theme.bgCard,
-                borderColor: theme.border,
-                color: theme.textPrimary,
-              },
-            ]}
-            placeholder="Enter city and detailed pickup street address..."
-            placeholderTextColor={theme.textMuted}
-            value={bookingForm.pickupAddress}
-            onChangeText={(val) => handleAddressChange(val, "pickup")}
-            onFocus={() => {
-              if (pickupSuggestions.length > 0) setShowPickupSuggestions(true);
-            }}
-          />
-          {pickupCoords?.lat ? (
-            <Text style={{ fontSize: 10, color: theme.success, fontWeight: "700", marginTop: 4 }}>
-              ✓ Verified on Map ({pickupCoords.lat.toFixed(4)}, {pickupCoords.lng.toFixed(4)})
+
+          <View style={styles.formGroup}>
+            <Text style={[styles.label, { color: theme.textSecondary }]}>
+              Sender Full Name *
             </Text>
-          ) : (
-            <Text style={{ fontSize: 10, color: theme.status.PENDING.dot, fontWeight: "600", marginTop: 4 }}>
-              Type street/area and select from map suggestions or Use GPS
-            </Text>
-          )}
-          {showPickupSuggestions && pickupSuggestions.length > 0 && (
-            <View
+            <TextInput
               style={[
-                styles.suggestionsBox,
+                styles.input,
+                { backgroundColor: theme.bgCard, borderColor: theme.border, color: theme.textPrimary },
+              ]}
+              placeholder="e.g. Aarav Patel"
+              placeholderTextColor={theme.textMuted}
+              value={bookingForm.senderName}
+              onChangeText={(val) => setBookingForm((prev) => ({ ...prev, senderName: val }))}
+            />
+          </View>
+
+          <View style={styles.formGroup}>
+            <Text style={[styles.label, { color: theme.textSecondary }]}>
+              Sender Contact Number *
+            </Text>
+            <TextInput
+              style={[
+                styles.input,
+                { backgroundColor: theme.bgCard, borderColor: theme.border, color: theme.textPrimary },
+              ]}
+              placeholder="e.g. 9876543210"
+              placeholderTextColor={theme.textMuted}
+              keyboardType="phone-pad"
+              value={bookingForm.senderPhone}
+              onChangeText={(val) => setBookingForm((prev) => ({ ...prev, senderPhone: val }))}
+            />
+          </View>
+
+          <View style={styles.formGroup}>
+            <Text style={[styles.label, { color: theme.textSecondary }]}>
+              Sender Email *
+            </Text>
+            <TextInput
+              style={[
+                styles.input,
+                { backgroundColor: theme.bgCard, borderColor: theme.border, color: theme.textPrimary },
+              ]}
+              placeholder="sender@gmail.com"
+              placeholderTextColor={theme.textMuted}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              value={bookingForm.senderEmail}
+              onChangeText={(val) => setBookingForm((prev) => ({ ...prev, senderEmail: val }))}
+            />
+          </View>
+
+          {/* Pickup Full Address */}
+          <View style={[styles.formGroup, { zIndex: 20 }]}>
+            <View style={styles.labelRow}>
+              <Text style={[styles.label, { color: theme.textSecondary, marginBottom: 0 }]}>
+                Sender Complete Pickup Address *
+              </Text>
+              <TouchableOpacity
+                style={[
+                  styles.gpsBtn,
+                  { backgroundColor: theme.bgCard, borderColor: theme.border },
+                ]}
+                onPress={() => handleUseCurrentGps("pickup")}
+                disabled={locatingType === "pickup"}
+              >
+                {locatingType === "pickup" ? (
+                  <ActivityIndicator size="small" color={theme.primary} />
+                ) : (
+                  <>
+                    <LocateFixed size={12} color={theme.primary} />
+                    <Text style={[styles.gpsBtnText, { color: theme.primary }]}>
+                      Use GPS
+                    </Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
+            <TextInput
+              style={[
+                styles.input,
                 {
                   backgroundColor: theme.bgCard,
                   borderColor: theme.border,
+                  color: theme.textPrimary,
                 },
               ]}
-            >
-              {pickupSuggestions.map((s, idx) => (
-                <TouchableOpacity
-                  key={idx}
-                  style={[
-                    styles.suggestionItem,
-                    idx < pickupSuggestions.length - 1 && {
-                      borderBottomWidth: 1,
-                      borderBottomColor: theme.border,
-                    },
-                  ]}
-                  onPress={() => handleSelectSuggestion(s, "pickup")}
-                >
-                  <Text style={[styles.suggestionText, { color: theme.textPrimary }]}>
-                    {s.formatted}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          )}
+              placeholder="Enter city and detailed pickup street address..."
+              placeholderTextColor={theme.textMuted}
+              value={bookingForm.pickupAddress}
+              onChangeText={(val) => handleAddressChange(val, "pickup")}
+              onFocus={() => {
+                if (pickupSuggestions.length > 0) setShowPickupSuggestions(true);
+              }}
+            />
+            {pickupCoords?.lat ? (
+              <Text style={{ fontSize: 10, color: theme.success, fontWeight: "700", marginTop: 4 }}>
+                ✓ Verified on Map ({pickupCoords.lat.toFixed(4)}, {pickupCoords.lng.toFixed(4)})
+              </Text>
+            ) : (
+              <Text style={{ fontSize: 10, color: theme.status.PENDING.dot, fontWeight: "600", marginTop: 4 }}>
+                Type street/area and select from map suggestions or Use GPS
+              </Text>
+            )}
+            {showPickupSuggestions && pickupSuggestions.length > 0 && (
+              <View
+                style={[
+                  styles.suggestionsBox,
+                  {
+                    backgroundColor: theme.bgCard,
+                    borderColor: theme.border,
+                  },
+                ]}
+              >
+                {pickupSuggestions.map((s, idx) => (
+                  <TouchableOpacity
+                    key={idx}
+                    style={[
+                      styles.suggestionItem,
+                      idx < pickupSuggestions.length - 1 && {
+                        borderBottomWidth: 1,
+                        borderBottomColor: theme.border,
+                      },
+                    ]}
+                    onPress={() => handleSelectSuggestion(s, "pickup")}
+                  >
+                    <Text style={[styles.suggestionText, { color: theme.textPrimary }]}>
+                      {s.formatted}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
+          </View>
         </View>
 
-        {/* Drop Full Address */}
-        <View style={[styles.formGroup, { zIndex: 10 }]}>
-          <View style={styles.labelRow}>
-            <Text style={[styles.label, { color: theme.textSecondary, marginBottom: 0 }]}>
-              Drop Full Address *
+        {/* RECEIVER DETAILS (DELIVERY PARTY) */}
+        <View
+          style={{
+            padding: 12,
+            borderRadius: 8,
+            borderWidth: 1,
+            borderColor: theme.border,
+            backgroundColor: theme.bgApp,
+            gap: 10,
+            zIndex: 10,
+          }}
+        >
+          <Text style={{ fontSize: 11, fontWeight: "800", color: theme.primary }}>
+            RECEIVER DETAILS (DELIVERY PARTY)
+          </Text>
+
+          <View style={styles.formGroup}>
+            <Text style={[styles.label, { color: theme.textSecondary }]}>
+              Receiver Full Name *
             </Text>
-            <TouchableOpacity
+            <TextInput
               style={[
-                styles.gpsBtn,
-                { backgroundColor: theme.bgApp, borderColor: theme.border },
+                styles.input,
+                { backgroundColor: theme.bgCard, borderColor: theme.border, color: theme.textPrimary },
               ]}
-              onPress={() => handleUseCurrentGps("drop")}
-              disabled={locatingType === "drop"}
-            >
-              {locatingType === "drop" ? (
-                <ActivityIndicator size="small" color={theme.primary} />
-              ) : (
-                <>
-                  <LocateFixed size={12} color={theme.primary} />
-                  <Text style={[styles.gpsBtnText, { color: theme.primary }]}>
-                    Use GPS
-                  </Text>
-                </>
-              )}
-            </TouchableOpacity>
+              placeholder="e.g. Priya Sharma"
+              placeholderTextColor={theme.textMuted}
+              value={bookingForm.receiverName}
+              onChangeText={(val) => setBookingForm((prev) => ({ ...prev, receiverName: val }))}
+            />
           </View>
-          <TextInput
-            style={[
-              styles.input,
-              {
-                backgroundColor: theme.bgCard,
-                borderColor: theme.border,
-                color: theme.textPrimary,
-              },
-            ]}
-            placeholder="Enter city and detailed destination drop address..."
-            placeholderTextColor={theme.textMuted}
-            value={bookingForm.dropAddress}
-            onChangeText={(val) => handleAddressChange(val, "drop")}
-            onFocus={() => {
-              if (dropSuggestions.length > 0) setShowDropSuggestions(true);
-            }}
-          />
-          {dropCoords?.lat ? (
-            <Text style={{ fontSize: 10, color: theme.success, fontWeight: "700", marginTop: 4 }}>
-              ✓ Verified on Map ({dropCoords.lat.toFixed(4)}, {dropCoords.lng.toFixed(4)})
+
+          <View style={styles.formGroup}>
+            <Text style={[styles.label, { color: theme.textSecondary }]}>
+              Receiver Contact Number *
             </Text>
-          ) : (
-            <Text style={{ fontSize: 10, color: theme.status.PENDING.dot, fontWeight: "600", marginTop: 4 }}>
-              Type street/area and select from map suggestions or Use GPS
-            </Text>
-          )}
-          {showDropSuggestions && dropSuggestions.length > 0 && (
-            <View
+            <TextInput
               style={[
-                styles.suggestionsBox,
+                styles.input,
+                { backgroundColor: theme.bgCard, borderColor: theme.border, color: theme.textPrimary },
+              ]}
+              placeholder="e.g. 9811002202"
+              placeholderTextColor={theme.textMuted}
+              keyboardType="phone-pad"
+              value={bookingForm.receiverPhone}
+              onChangeText={(val) => setBookingForm((prev) => ({ ...prev, receiverPhone: val }))}
+            />
+          </View>
+
+          <View style={styles.formGroup}>
+            <Text style={[styles.label, { color: theme.textSecondary }]}>
+              Receiver Email (Notifications & Tracking) *
+            </Text>
+            <TextInput
+              style={[
+                styles.input,
+                { backgroundColor: theme.bgCard, borderColor: theme.border, color: theme.textPrimary },
+              ]}
+              placeholder="receiver@gmail.com"
+              placeholderTextColor={theme.textMuted}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              value={bookingForm.receiverEmail}
+              onChangeText={(val) => setBookingForm((prev) => ({ ...prev, receiverEmail: val }))}
+            />
+          </View>
+
+          {/* Drop Full Address */}
+          <View style={[styles.formGroup, { zIndex: 10 }]}>
+            <View style={styles.labelRow}>
+              <Text style={[styles.label, { color: theme.textSecondary, marginBottom: 0 }]}>
+                Receiver Complete Delivery Address *
+              </Text>
+              <TouchableOpacity
+                style={[
+                  styles.gpsBtn,
+                  { backgroundColor: theme.bgCard, borderColor: theme.border },
+                ]}
+                onPress={() => handleUseCurrentGps("drop")}
+                disabled={locatingType === "drop"}
+              >
+                {locatingType === "drop" ? (
+                  <ActivityIndicator size="small" color={theme.primary} />
+                ) : (
+                  <>
+                    <LocateFixed size={12} color={theme.primary} />
+                    <Text style={[styles.gpsBtnText, { color: theme.primary }]}>
+                      Use GPS
+                    </Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
+            <TextInput
+              style={[
+                styles.input,
                 {
                   backgroundColor: theme.bgCard,
                   borderColor: theme.border,
+                  color: theme.textPrimary,
                 },
               ]}
-            >
-              {dropSuggestions.map((s, idx) => (
-                <TouchableOpacity
-                  key={idx}
-                  style={[
-                    styles.suggestionItem,
-                    idx < dropSuggestions.length - 1 && {
-                      borderBottomWidth: 1,
-                      borderBottomColor: theme.border,
-                    },
-                  ]}
-                  onPress={() => handleSelectSuggestion(s, "drop")}
-                >
-                  <Text style={[styles.suggestionText, { color: theme.textPrimary }]}>
-                    {s.formatted}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          )}
+              placeholder="Enter city and detailed destination drop address..."
+              placeholderTextColor={theme.textMuted}
+              value={bookingForm.dropAddress}
+              onChangeText={(val) => handleAddressChange(val, "drop")}
+              onFocus={() => {
+                if (dropSuggestions.length > 0) setShowDropSuggestions(true);
+              }}
+            />
+            {dropCoords?.lat ? (
+              <Text style={{ fontSize: 10, color: theme.success, fontWeight: "700", marginTop: 4 }}>
+                ✓ Verified on Map ({dropCoords.lat.toFixed(4)}, {dropCoords.lng.toFixed(4)})
+              </Text>
+            ) : (
+              <Text style={{ fontSize: 10, color: theme.status.PENDING.dot, fontWeight: "600", marginTop: 4 }}>
+                Type street/area and select from map suggestions or Use GPS
+              </Text>
+            )}
+            {showDropSuggestions && dropSuggestions.length > 0 && (
+              <View
+                style={[
+                  styles.suggestionsBox,
+                  {
+                    backgroundColor: theme.bgCard,
+                    borderColor: theme.border,
+                  },
+                ]}
+              >
+                {dropSuggestions.map((s, idx) => (
+                  <TouchableOpacity
+                    key={idx}
+                    style={[
+                      styles.suggestionItem,
+                      idx < dropSuggestions.length - 1 && {
+                        borderBottomWidth: 1,
+                        borderBottomColor: theme.border,
+                      },
+                    ]}
+                    onPress={() => handleSelectSuggestion(s, "drop")}
+                  >
+                    <Text style={[styles.suggestionText, { color: theme.textPrimary }]}>
+                      {s.formatted}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
+          </View>
         </View>
 
         {/* Optional Real-Time Camera Dimension Scanner */}
@@ -871,6 +1073,15 @@ export default function BookShipmentTab({
                     ₹{pricingEstimate.totalAmount}
                   </Text>
                 </View>
+
+                {pricingEstimate.etaPrediction && (
+                  <AiEtaCard
+                    theme={theme}
+                    eta={pricingEstimate.etaPrediction}
+                    compact
+                    title="Predicted Delivery ETA"
+                  />
+                )}
               </View>
             )}
           </View>

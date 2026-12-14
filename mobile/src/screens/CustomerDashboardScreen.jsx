@@ -11,7 +11,7 @@ import { io } from "socket.io-client";
 import {
   api,
   getSocketUrl,
-  isTransientNetworkError,
+  isAuthOrTransientError,
   startForegroundPolling,
 } from "../utils/api";
 import TopHeader from "../components/TopHeader";
@@ -23,6 +23,7 @@ import MyOrdersTab from "../components/customer/MyOrdersTab";
 import DeliveryHistoryTab from "../components/customer/DeliveryHistoryTab";
 import NotificationsTab from "../components/customer/NotificationsTab";
 import ProfileTab from "../components/customer/ProfileTab";
+import FloatingDeliveryChat from "../components/FloatingDeliveryChat";
 
 export default function CustomerDashboardScreen({
   user,
@@ -37,12 +38,13 @@ export default function CustomerDashboardScreen({
 
   const [orders, setOrders] = useState([]);
   const [notifications, setNotifications] = useState([]);
-  const [profile, setProfile] = useState(null);
+  const [profile, setProfile] = useState(user || null);
   const [geoapifyKey, setGeoapifyKey] = useState("");
   const [selectedOrderId, setSelectedOrderId] = useState(null);
   const [liveAgentLocations, setLiveAgentLocations] = useState({});
 
   const fetchCustomerProfile = useCallback(async () => {
+    if (!user?.id) return null;
     try {
       const res = await api.getCustomerById(user.id);
       if (res?.success && res.data) {
@@ -50,18 +52,21 @@ export default function CustomerDashboardScreen({
         return res.data;
       }
     } catch (e) {
-      console.error("Failed to load profile:", e);
+      if (!isAuthOrTransientError(e)) {
+        console.warn("Profile refresh warning:", e?.message || e);
+      }
     }
     return null;
   }, [user?.id]);
 
   const loadCustomerData = useCallback(
     async (isPullRefresh = false) => {
+      if (!user?.id) return;
       try {
         if (isPullRefresh) setRefreshing(true);
 
         const [ordersRes] = await Promise.all([
-          api.getOrders({ customerId: user?.id, limit: 100 }),
+          api.getOrders({ customerId: user.id, limit: 100, includeTracking: 1 }),
           fetchCustomerProfile(),
         ]);
 
@@ -69,21 +74,8 @@ export default function CustomerDashboardScreen({
           const list = ordersRes.data.orders;
           setOrders(list);
 
-          // Populate notifications trail from order tracking histories
-          const recentSlice = list.slice(0, 15);
-          const detailedList = await Promise.all(
-            recentSlice.map((o) =>
-              o.trackingHistory
-                ? Promise.resolve(o)
-                : api
-                    .getOrderById(o.id)
-                    .then((r) => (r.success ? r.data : o))
-                    .catch(() => o)
-            )
-          );
-
           const logs = [];
-          detailedList.forEach((o) => {
+          list.slice(0, 15).forEach((o) => {
             if (o.trackingHistory && o.trackingHistory.length > 0) {
               o.trackingHistory.forEach((h) => {
                 logs.push({
@@ -100,8 +92,8 @@ export default function CustomerDashboardScreen({
           setNotifications(logs);
         }
       } catch (err) {
-        if (!isTransientNetworkError(err)) {
-          console.error("loadCustomerData error:", err);
+        if (!isAuthOrTransientError(err)) {
+          console.warn("loadCustomerData warning:", err?.message || err);
         }
       } finally {
         setRefreshing(false);
@@ -121,8 +113,8 @@ export default function CustomerDashboardScreen({
         }
       })
       .catch((err) => {
-        if (!isTransientNetworkError(err)) {
-          console.error("Error loading config:", err);
+        if (!isAuthOrTransientError(err)) {
+          console.warn("Error loading config:", err?.message || err);
         }
       });
 
@@ -163,9 +155,17 @@ export default function CustomerDashboardScreen({
     };
   }, [loadCustomerData]);
 
-  const customerOrders = orders.filter(
-    (o) => Number(o.customerId) === Number(user.id)
-  );
+  const customerOrders = orders.filter((o) => {
+    const uid = Number(user?.id);
+    const uEmail = String(user?.email || "").trim().toLowerCase();
+    return (
+      Number(o.customerId) === uid ||
+      Number(o.receiverCustomerId) === uid ||
+      (uEmail &&
+        (o.senderEmail?.trim().toLowerCase() === uEmail ||
+          o.receiverEmail?.trim().toLowerCase() === uEmail))
+    );
+  });
   const activeOrders = customerOrders.filter(
     (o) => !["DELIVERED", "FAILED", "CANCELLED"].includes(o.status)
   );
@@ -314,6 +314,14 @@ export default function CustomerDashboardScreen({
           />
         )}
       </ScrollView>
+
+      <FloatingDeliveryChat
+        theme={theme}
+        orders={customerOrders}
+        selectedOrderId={selectedOrderId}
+        viewerRole="CUSTOMER"
+        user={user}
+      />
     </View>
   );
 }
@@ -327,7 +335,7 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: 16,
-    paddingBottom: 40,
+    paddingBottom: 88,
   },
   welcomeHeader: {
     borderBottomWidth: 1,

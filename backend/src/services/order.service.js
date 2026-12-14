@@ -8,6 +8,18 @@ import {
     normalizeObjectType
 } from "./aiPricing.service.js";
 import { rankAgentsForOrder } from "./agentAssignment.service.js";
+import { predictDeliveryEta } from "./etaPrediction.service.js";
+import { extractAndValidateParty } from "../utils/partyValidation.js";
+import { sharedOrdersCache } from "../utils/cache.js";
+import {
+    activateChatSessionForOrder,
+    closeChatSessionForOrder,
+    syncChatMilestoneForOrder
+} from "./deliveryChat.service.js";
+
+export const invalidateOrdersCache = () => {
+    sharedOrdersCache.clear();
+};
 
 const isValidCoordPair = (lat, lng) => {
     if (lat === null || lat === undefined || lng === null || lng === undefined || lat === "" || lng === "") {
@@ -131,25 +143,50 @@ export const estimateOrderChargesService = async (data) => {
 
     const resolvedObjectType = normalizeObjectType(data.objectType);
 
-    const aiPricing = await evaluateShipmentPriceWithAI({
-        pickupAddress: pickupAddrText,
-        dropAddress: dropAddrText,
-        pickupLat: pickupLoc.lat,
-        pickupLng: pickupLoc.lng,
-        dropLat: dropLoc.lat,
-        dropLng: dropLoc.lng,
-        lengthCm: Number(data.lengthCm),
-        widthCm: Number(data.widthCm),
-        heightCm: Number(data.heightCm),
-        actualWeight: Number(data.actualWeight),
-        volumetricWeight,
-        billableWeight,
-        orderType: data.orderType,
-        objectType: resolvedObjectType,
-        paymentType: data.paymentType,
-        baseDeliveryCharge,
-        codCharge
-    });
+    const [aiPricing, etaPrediction] = await Promise.all([
+        evaluateShipmentPriceWithAI({
+            pickupAddress: pickupAddrText,
+            dropAddress: dropAddrText,
+            pickupLat: pickupLoc.lat,
+            pickupLng: pickupLoc.lng,
+            dropLat: dropLoc.lat,
+            dropLng: dropLoc.lng,
+            lengthCm: Number(data.lengthCm),
+            widthCm: Number(data.widthCm),
+            heightCm: Number(data.heightCm),
+            actualWeight: Number(data.actualWeight),
+            volumetricWeight,
+            billableWeight,
+            orderType: data.orderType,
+            objectType: resolvedObjectType,
+            paymentType: data.paymentType,
+            baseDeliveryCharge,
+            codCharge
+        }),
+        predictDeliveryEta({
+            pickupAddress: pickupAddrText,
+            dropAddress: dropAddrText,
+            pickupPincode: pickupLoc.pincode,
+            dropPincode: dropLoc.pincode,
+            pickupLat: pickupLoc.lat,
+            pickupLng: pickupLoc.lng,
+            dropLat: dropLoc.lat,
+            dropLng: dropLoc.lng,
+            status: "PENDING",
+            lengthCm: Number(data.lengthCm),
+            widthCm: Number(data.widthCm),
+            heightCm: Number(data.heightCm),
+            actualWeight: Number(data.actualWeight),
+            volumetricWeight,
+            billableWeight,
+            orderType: data.orderType,
+            objectType: resolvedObjectType,
+            paymentType: data.paymentType
+        }).catch((err) => {
+            console.error("Estimate ETA prediction failed:", err.message);
+            return null;
+        })
+    ]);
 
     return {
         volumetric: volumetricWeight.toFixed(2),
@@ -163,27 +200,45 @@ export const estimateOrderChargesService = async (data) => {
         codCharge: codCharge.toFixed(2),
         totalAmount: aiPricing.totalAmount.toFixed(2),
         ratePerKg,
-        aiPricing
+        aiPricing,
+        etaPrediction
     };
 };
 
 export const createOrderService = async (data, adminId, actorRole = "CUSTOMER") => {
-    const pickupAddrText = String(data.pickupAddress || "").trim();
-    const dropAddrText = String(data.dropAddress || "").trim();
+    const sender = extractAndValidateParty(data, "sender");
+    const receiver = extractAndValidateParty(data, "receiver");
+    const pickupAddrText = String(data.pickupAddress || sender.address || "").trim();
+    const dropAddrText = String(data.dropAddress || receiver.address || "").trim();
     if (pickupAddrText.length < 2) {
-        throw new Error("Please provide a valid pickup address.");
+        throw createHttpError("Please provide a valid pickup address.", 400);
     }
     if (dropAddrText.length < 2) {
-        throw new Error("Please provide a valid drop address.");
+        throw createHttpError("Please provide a valid drop address.", 400);
+    }
+
+    const bookingCustomerId =
+        actorRole === "CUSTOMER" ? Number(adminId) : Number(data.customerId);
+
+    if (!Number.isFinite(bookingCustomerId) || bookingCustomerId <= 0) {
+        throw createHttpError("A valid booking customer is required.", 400);
     }
 
     const customer = await prisma.user.findUnique({
-        where: { id: data.customerId }
+        where: { id: bookingCustomerId }
     });
 
     if (!customer || customer.role !== "CUSTOMER") {
-        throw new Error("Customer not found.");
+        throw createHttpError("Customer not found.", 404);
     }
+
+    const matchedReceiverUser = await prisma.user.findFirst({
+        where: {
+            email: { equals: receiver.email, mode: "insensitive" },
+            role: "CUSTOMER"
+        },
+        select: { id: true }
+    });
 
     const [pickupLoc, dropLoc] = await Promise.all([
         resolveLocationInput({
@@ -265,6 +320,15 @@ export const createOrderService = async (data, adminId, actorRole = "CUSTOMER") 
         data: {
             orderNumber,
             customerId: customer.id,
+            senderName: sender.name,
+            senderPhone: sender.phone,
+            senderEmail: sender.email,
+            senderAddress: sender.address,
+            receiverName: receiver.name,
+            receiverPhone: receiver.phone,
+            receiverEmail: receiver.email,
+            receiverAddress: receiver.address,
+            receiverCustomerId: matchedReceiverUser?.id ?? null,
             pickupAddressLine: pickupAddrText,
             dropAddressLine: dropAddrText,
             pickupPincode: pickupLoc.pincode,
@@ -285,14 +349,20 @@ export const createOrderService = async (data, adminId, actorRole = "CUSTOMER") 
             deliveryCharge,
             codCharge,
             totalAmount
+        },
+        include: {
+            customer: true,
+            receiverCustomer: {
+                select: { id: true, firstName: true, lastName: true, email: true, phone: true }
+            }
         }
     });
 
     const initialRemarks = hasAdminCustomDelivery || hasAdminCustomCod
-        ? `Order Created (Admin Price Override: ₹${totalAmount.toFixed(2)})`
+        ? `Order Created (Sender: ${sender.name} → Receiver: ${receiver.name} | Admin Override: ₹${totalAmount.toFixed(2)})`
         : aiPricing.aiUsed
-        ? `Order Created (${resolvedObjectType} ₹${aiPricing.categoryBasePrice} + Predicted ₹${aiPricing.predictedCost} + Distance ₹${aiPricing.distanceCharge} = ₹${totalAmount.toFixed(2)})`
-        : `Order Created (${resolvedObjectType})`;
+        ? `Order Created (Sender: ${sender.name} → Receiver: ${receiver.name} | ${resolvedObjectType} ₹${aiPricing.categoryBasePrice} + Predicted ₹${aiPricing.predictedCost} + Distance ₹${aiPricing.distanceCharge} = ₹${totalAmount.toFixed(2)})`
+        : `Order Created (Sender: ${sender.name} → Receiver: ${receiver.name} | ${resolvedObjectType})`;
 
     await prisma.trackingHistory.create({
         data: {
@@ -303,9 +373,25 @@ export const createOrderService = async (data, adminId, actorRole = "CUSTOMER") 
         }
     });
 
+    if (matchedReceiverUser?.id && matchedReceiverUser.id !== customer.id) {
+        await prisma.notification.create({
+            data: {
+                userId: matchedReceiverUser.id,
+                orderId: order.id,
+                type: "SMS",
+                message: `Incoming shipment #${order.orderNumber} booked by ${sender.name} to your address (${receiver.address}).`,
+                status: "Recorded",
+                isSent: true,
+                sentAt: new Date()
+            }
+        });
+    }
+
     sendOrderStatusEmail(order.id, "PENDING", initialRemarks).catch((err) =>
         console.error("Email dispatch failed:", err)
     );
+
+    invalidateOrdersCache();
 
     return {
         ...order,
@@ -313,56 +399,208 @@ export const createOrderService = async (data, adminId, actorRole = "CUSTOMER") 
     };
 };
 
-export const getAllOrdersService = async (query) => {
+export const getAllOrdersService = async (query, currentUser = null) => {
     const page = Number(query.page) || 1;
     const limit = Number(query.limit) || 10;
     const skip = (page - 1) * limit;
+    const includeTracking =
+        query.includeTracking === "1" ||
+        query.includeTracking === "true" ||
+        query.includeTracking === true;
 
-    const where = {};
-
-    if (query.status) {
-        where.status = query.status;
-    }
-
-    if (query.customerId) {
-        where.customerId = Number(query.customerId);
-    }
-
-    if (query.search) {
-        where.orderNumber = {
-            contains: query.search,
-            mode: "insensitive"
-        };
-    }
-
-    const [orders, total] = await Promise.all([
-        prisma.order.findMany({
-            where,
-            skip,
-            take: limit,
-            orderBy: { createdAt: "desc" },
-            include: {
-                customer: true,
-                assignedAgent: {
-                    include: {
-                        agentProfile: {
-                            include: {
-                                location: true
-                            }
-                        }
-                    }
-                }
-            }
-        }),
-        prisma.order.count({ where })
-    ]);
-
-    return {
-        total,
+    const cacheKey = JSON.stringify({
+        role: currentUser?.role || "ANON",
+        uid: currentUser?.id || 0,
         page,
-        totalPages: Math.ceil(total / limit),
-        orders
-    };
+        limit,
+        status: query.status || "",
+        partyRole: query.partyRole || "",
+        customerId: query.customerId || "",
+        search: query.search || "",
+        includeTracking,
+    });
+
+    return sharedOrdersCache.getOrLoad(cacheKey, async () => {
+        const where = {};
+        const andClauses = [];
+
+        if (query.status) {
+            where.status = query.status;
+        }
+
+        if (currentUser?.role === "CUSTOMER") {
+            const partyRole = String(query.partyRole || "").toUpperCase();
+            const userEmail = String(currentUser.email || "").trim();
+            if (partyRole === "SENT" || partyRole === "BOOKED") {
+                andClauses.push({
+                    OR: [
+                        { customerId: currentUser.id },
+                        ...(userEmail ? [{ senderEmail: { equals: userEmail, mode: "insensitive" } }] : [])
+                    ]
+                });
+            } else if (partyRole === "RECEIVED") {
+                andClauses.push({
+                    OR: [
+                        { receiverCustomerId: currentUser.id },
+                        ...(userEmail ? [{ receiverEmail: { equals: userEmail, mode: "insensitive" } }] : [])
+                    ]
+                });
+            } else {
+                andClauses.push({
+                    OR: [
+                        { customerId: currentUser.id },
+                        { receiverCustomerId: currentUser.id },
+                        ...(userEmail
+                            ? [
+                                  { senderEmail: { equals: userEmail, mode: "insensitive" } },
+                                  { receiverEmail: { equals: userEmail, mode: "insensitive" } }
+                              ]
+                            : [])
+                    ]
+                });
+            }
+        } else if (query.customerId) {
+            const cid = Number(query.customerId);
+            andClauses.push({
+                OR: [{ customerId: cid }, { receiverCustomerId: cid }]
+            });
+        }
+
+        if (query.search) {
+            const q = String(query.search).trim();
+            andClauses.push({
+                OR: [
+                    { orderNumber: { contains: q, mode: "insensitive" } },
+                    { senderName: { contains: q, mode: "insensitive" } },
+                    { receiverName: { contains: q, mode: "insensitive" } },
+                    { senderEmail: { contains: q, mode: "insensitive" } },
+                    { receiverEmail: { contains: q, mode: "insensitive" } }
+                ]
+            });
+        }
+
+        if (andClauses.length > 0) {
+            where.AND = andClauses;
+        }
+
+        // Flat single-hop fetch avoids Prisma's 12-query sequential nested-include waterfall
+        const [flatOrders, total] = await Promise.all([
+            prisma.order.findMany({
+                where,
+                skip,
+                take: limit,
+                orderBy: { createdAt: "desc" },
+            }),
+            prisma.order.count({ where }),
+        ]);
+
+        if (flatOrders.length === 0) {
+            return {
+                total,
+                page,
+                totalPages: Math.ceil(total / limit),
+                orders: [],
+            };
+        }
+
+        const userIdSet = new Set();
+        const agentUserIdSet = new Set();
+        const orderIds = flatOrders.map((o) => {
+            if (o.customerId) userIdSet.add(o.customerId);
+            if (o.receiverCustomerId) userIdSet.add(o.receiverCustomerId);
+            if (o.assignedAgentId) {
+                userIdSet.add(o.assignedAgentId);
+                agentUserIdSet.add(o.assignedAgentId);
+            }
+            return o.id;
+        });
+
+        const userIds = Array.from(userIdSet);
+        const agentUserIds = Array.from(agentUserIdSet);
+
+        const [users, agentProfiles, trackingRows] = await Promise.all([
+            userIds.length > 0
+                ? prisma.user.findMany({
+                      where: { id: { in: userIds } },
+                      select: {
+                          id: true,
+                          firstName: true,
+                          lastName: true,
+                          email: true,
+                          phone: true,
+                          role: true,
+                          isActive: true,
+                      },
+                  })
+                : [],
+            agentUserIds.length > 0
+                ? prisma.agentProfile.findMany({
+                      where: { userId: { in: agentUserIds } },
+                  })
+                : [],
+            includeTracking
+                ? prisma.trackingHistory.findMany({
+                      where: { orderId: { in: orderIds } },
+                      orderBy: { createdAt: "desc" },
+                      select: {
+                          id: true,
+                          orderId: true,
+                          status: true,
+                          remarks: true,
+                          createdAt: true,
+                      },
+                  })
+                : [],
+        ]);
+
+        const agentProfileIds = agentProfiles.map((p) => p.id);
+        const agentLocations =
+            agentProfileIds.length > 0
+                ? await prisma.agentLocation.findMany({
+                      where: { agentId: { in: agentProfileIds } },
+                  })
+                : [];
+
+        const userMap = new Map(users.map((u) => [u.id, u]));
+        const locationMap = new Map(agentLocations.map((l) => [l.agentId, l]));
+        const agentProfileMap = new Map(
+            agentProfiles.map((p) => [
+                p.userId,
+                { ...p, location: locationMap.get(p.id) || null },
+            ])
+        );
+
+        const trackingMap = new Map();
+        if (includeTracking) {
+            for (const row of trackingRows) {
+                if (!trackingMap.has(row.orderId)) trackingMap.set(row.orderId, []);
+                trackingMap.get(row.orderId).push(row);
+            }
+        }
+
+        const orders = flatOrders.map((o) => {
+            const assignedUser = o.assignedAgentId ? userMap.get(o.assignedAgentId) || null : null;
+            return {
+                ...o,
+                customer: o.customerId ? userMap.get(o.customerId) || null : null,
+                receiverCustomer: o.receiverCustomerId ? userMap.get(o.receiverCustomerId) || null : null,
+                assignedAgent: assignedUser
+                    ? {
+                          ...assignedUser,
+                          agentProfile: agentProfileMap.get(assignedUser.id) || null,
+                      }
+                    : null,
+                ...(includeTracking ? { trackingHistory: trackingMap.get(o.id) || [] } : {}),
+            };
+        });
+
+        return {
+            total,
+            page,
+            totalPages: Math.ceil(total / limit),
+            orders,
+        };
+    });
 };
 
 export const getOrderByIdService = async (id) => {
@@ -370,6 +608,9 @@ export const getOrderByIdService = async (id) => {
         where: { id },
         include: {
             customer: true,
+            receiverCustomer: {
+                select: { id: true, firstName: true, lastName: true, email: true, phone: true }
+            },
             assignedAgent: {
                 include: {
                     agentProfile: {
@@ -421,7 +662,7 @@ export const assignAgentService = async (
     orderId,
     agentId,
     adminId,
-    { override = false, overrideReason = "" } = {}
+    { override = false, overrideReason = "", io = null } = {}
 ) => {
     const isAuto = agentId === "auto" || !agentId;
 
@@ -578,6 +819,14 @@ export const assignAgentService = async (
         console.error("Email dispatch failed:", err)
     );
 
+    await activateChatSessionForOrder(orderId, {
+        agentId: result.updatedOrder.assignedAgentId,
+        io,
+        isOverride: result.assignmentRecord?.assignmentMode === "OVERRIDE"
+    }).catch((err) => console.error("Chat session activation failed:", err));
+
+    invalidateOrdersCache();
+
     return {
         ...result.updatedOrder,
         assignment: result.assignmentRecord,
@@ -616,7 +865,7 @@ export const submitOrderFeedbackService = async (
         throw createHttpError("Feedback has already been submitted for this order.", 409);
     }
 
-    return await prisma.order.update({
+    const updated = await prisma.order.update({
         where: { id: orderId },
         data: {
             customerRating: parsedRating,
@@ -624,9 +873,18 @@ export const submitOrderFeedbackService = async (
             ratedAt: new Date()
         }
     });
+    invalidateOrdersCache();
+    return updated;
 };
 
-export const updateOrderStatusService = async (orderId, status, remarks, userId) => {
+export const updateOrderStatusService = async (
+    orderId,
+    status,
+    remarks,
+    userId,
+    deliveryConfirmation = {},
+    io = null
+) => {
     const order = await prisma.order.findUnique({
         where: { id: orderId }
     });
@@ -635,23 +893,83 @@ export const updateOrderStatusService = async (orderId, status, remarks, userId)
         throw new Error("Order not found.");
     }
 
+    const isDelivered = status === "DELIVERED";
+    const confirmedRecipient = isDelivered
+        ? String(deliveryConfirmation.deliveredToName || "").trim() ||
+          order.receiverName ||
+          "Recipient"
+        : null;
+    const confirmationNote = isDelivered
+        ? String(deliveryConfirmation.deliveryConfirmationNote || remarks || "").trim() ||
+          `Confirmed delivery to ${confirmedRecipient}`
+        : null;
+
     const updatedOrder = await prisma.order.update({
         where: { id: orderId },
-        data: { status }
+        data: {
+            status,
+            ...(isDelivered
+                ? {
+                      deliveredToName: confirmedRecipient,
+                      deliveryConfirmedAt: new Date(),
+                      deliveryConfirmationNote: confirmationNote
+                  }
+                : {})
+        }
     });
+
+    const finalRemarks = isDelivered
+        ? `${remarks ? `${remarks} — ` : ""}Delivered to ${confirmedRecipient}`
+        : remarks;
 
     await prisma.trackingHistory.create({
         data: {
             orderId,
             status,
             updatedById: userId,
-            remarks
+            remarks: finalRemarks
         }
     });
 
-    sendOrderStatusEmail(orderId, status, remarks).catch((err) =>
+    if (order.receiverCustomerId && order.receiverCustomerId !== order.customerId) {
+        await prisma.notification.create({
+            data: {
+                userId: order.receiverCustomerId,
+                orderId,
+                type: "SMS",
+                message: isDelivered
+                    ? `Shipment #${order.orderNumber} delivered to ${confirmedRecipient}.`
+                    : `Incoming shipment #${order.orderNumber} updated to ${status}.`,
+                status: "Recorded",
+                isSent: true,
+                sentAt: new Date()
+            }
+        }).catch(() => {});
+    }
+
+    sendOrderStatusEmail(orderId, status, finalRemarks).catch((err) =>
         console.error("Email dispatch failed:", err)
     );
+
+    if (status === "DELIVERED" || status === "CANCELLED") {
+        await closeChatSessionForOrder(orderId, {
+            status,
+            reason: finalRemarks,
+            io
+        }).catch((err) => console.error("Chat session close failed:", err));
+    } else if (status === "ASSIGNED") {
+        await activateChatSessionForOrder(orderId, { io }).catch((err) =>
+            console.error("Chat session activate failed:", err)
+        );
+    } else {
+        await syncChatMilestoneForOrder(orderId, {
+            status,
+            remarks: finalRemarks,
+            io
+        }).catch((err) => console.error("Chat milestone sync failed:", err));
+    }
+
+    invalidateOrdersCache();
 
     return updatedOrder;
 };
@@ -711,6 +1029,8 @@ export const updateOrderPriceService = async (
             remarks: auditRemark
         }
     });
+
+    invalidateOrdersCache();
 
     return updatedOrder;
 };

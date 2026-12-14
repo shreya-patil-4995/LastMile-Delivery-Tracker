@@ -25,6 +25,8 @@ import {
   Menu
 } from "lucide-react";
 import { api } from "../utils/api";
+import AiEtaCard from "../components/AiEtaCard";
+import FloatingDeliveryChat from "../components/FloatingDeliveryChat";
 import LiveRouteMap, { hasCoords } from "../components/LiveRouteMap";
 
 export default function AgentDashboard({ user, onLogout, darkMode, setDarkMode }) {
@@ -35,6 +37,7 @@ export default function AgentDashboard({ user, onLogout, darkMode, setDarkMode }
   const [selectedOrderId, setSelectedOrderId] = useState(null);
   const [loading, setLoading] = useState(false);
   const [remarks, setRemarks] = useState("");
+  const [deliveredToName, setDeliveredToName] = useState("");
   const [submittingStatus, setSubmittingStatus] = useState(false);
   const [failedModalOpen, setFailedModalOpen] = useState(false);
   const [failedReason, setFailedReason] = useState("Customer Not Available");
@@ -63,12 +66,17 @@ export default function AgentDashboard({ user, onLogout, darkMode, setDarkMode }
   const [gpsError, setGpsError] = useState("");
   const watchIdRef = useRef(null);
 
-  // 1. Fetch Agent Profile, Orders, Notifications
+  // 1. Fetch Agent Profile, Orders, Notifications in parallel
   const loadDashboardData = async () => {
     setLoading(true);
     try {
-      const profileRes = await api.getAgentProfile();
-      if (profileRes.success) {
+      const [profileRes, ordersRes, notificationsRes] = await Promise.all([
+        api.getAgentProfile(),
+        api.getAgentOrders(),
+        api.getAgentNotifications(),
+      ]);
+
+      if (profileRes?.success) {
         setProfile(profileRes.data);
         setEditForm({
           firstName: profileRes.data.firstName,
@@ -79,13 +87,11 @@ export default function AgentDashboard({ user, onLogout, darkMode, setDarkMode }
         });
       }
 
-      const ordersRes = await api.getAgentOrders();
-      if (ordersRes.success) {
+      if (ordersRes?.success) {
         setOrders(ordersRes.data);
       }
 
-      const notificationsRes = await api.getAgentNotifications();
-      if (notificationsRes.success) {
+      if (notificationsRes?.success) {
         setNotifications(notificationsRes.data);
       }
     } catch (err) {
@@ -171,9 +177,17 @@ export default function AgentDashboard({ user, onLogout, darkMode, setDarkMode }
   const handleStatusChange = async (orderId, nextStatus) => {
     setSubmittingStatus(true);
     try {
-      const res = await api.updateAgentOrderStatus(orderId, nextStatus, remarks);
+      const confirmation =
+        nextStatus === "DELIVERED"
+          ? {
+              deliveredToName:
+                deliveredToName.trim() || selectedOrder?.receiverName || "Recipient",
+            }
+          : {};
+      const res = await api.updateAgentOrderStatus(orderId, nextStatus, remarks, confirmation);
       if (res.success) {
         setRemarks("");
+        setDeliveredToName("");
         // Reload dashboard
         await loadDashboardData();
       }
@@ -605,32 +619,53 @@ export default function AgentDashboard({ user, onLogout, darkMode, setDarkMode }
                     <div className="table-card" style={{ padding: "20px", border: "1px solid var(--border)", borderRadius: "var(--radius-md)", backgroundColor: "var(--bg-card)", display: "flex", flexDirection: "column", gap: "16px" }}>
                       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px", fontSize: "0.75rem" }}>
                         <div>
-                          <div style={{ color: "var(--text-muted)", fontWeight: "600", marginBottom: "2px" }}>RECIPIENT CUSTOMER</div>
-                          <div style={{ fontWeight: "700", color: "var(--primary)" }}>{selectedOrder.customer.firstName} {selectedOrder.customer.lastName}</div>
+                          <div style={{ color: "var(--text-muted)", fontWeight: "600", marginBottom: "2px" }}>SENDER (PICKUP CONTACT)</div>
+                          <div style={{ fontWeight: "700", color: "var(--primary)" }}>
+                            {selectedOrder.senderName || `${selectedOrder.customer?.firstName || ""} ${selectedOrder.customer?.lastName || ""}`.trim()}
+                          </div>
                           <div style={{ color: "var(--text-secondary)", display: "flex", alignItems: "center", gap: "4px", marginTop: "2px" }}>
-                            <Phone size={12} /> {selectedOrder.customer.phone}
+                            <Phone size={12} /> {selectedOrder.senderPhone || selectedOrder.customer?.phone || "N/A"}
+                          </div>
+                          <div style={{ color: "var(--text-muted)", fontSize: "0.7rem", marginTop: "2px" }}>
+                            {selectedOrder.senderEmail || selectedOrder.customer?.email || "N/A"}
                           </div>
                         </div>
                         <div>
-                          <div style={{ color: "var(--text-muted)", fontWeight: "600", marginBottom: "2px" }}>PAYMENT / WEIGHT</div>
-                          <div style={{ fontWeight: "700", color: "var(--primary)" }}>{selectedOrder.paymentType}</div>
-                          <div style={{ color: "var(--text-secondary)" }}>
-                            COD Charge: ₹{selectedOrder.codCharge} | Weight: {selectedOrder.billableWeight} kg
+                          <div style={{ color: "var(--text-muted)", fontWeight: "600", marginBottom: "2px" }}>RECEIVER (DELIVERY CONTACT)</div>
+                          <div style={{ fontWeight: "700", color: "var(--primary)" }}>
+                            {selectedOrder.receiverName || "Recipient"}
+                          </div>
+                          <div style={{ color: "var(--text-secondary)", display: "flex", alignItems: "center", gap: "4px", marginTop: "2px" }}>
+                            <Phone size={12} /> {selectedOrder.receiverPhone || "N/A"}
+                          </div>
+                          <div style={{ color: "var(--text-muted)", fontSize: "0.7rem", marginTop: "2px" }}>
+                            {selectedOrder.receiverEmail || "N/A"}
                           </div>
                         </div>
+                      </div>
+
+                      <div style={{ fontSize: "0.75rem", paddingTop: "8px", borderTop: "1px dashed var(--border)" }}>
+                        <span style={{ color: "var(--text-muted)", fontWeight: "600" }}>PAYMENT / WEIGHT: </span>
+                        <strong>{selectedOrder.paymentType}</strong> • COD Charge: ₹{selectedOrder.codCharge} • Weight: {selectedOrder.billableWeight} kg
                       </div>
 
                       <div style={{ borderTop: "1px dashed var(--border)", paddingTop: "14px", display: "flex", flexDirection: "column", gap: "10px", fontSize: "0.75rem" }}>
                         <div>
                           <div style={{ color: "var(--text-muted)", fontWeight: "600", marginBottom: "2px" }}>PICKUP LOCATION</div>
-                          <div style={{ color: "var(--primary)", fontWeight: "700" }}>{selectedOrder.pickupAddressLine}</div>
+                          <div style={{ color: "var(--primary)", fontWeight: "700" }}>{selectedOrder.senderAddress || selectedOrder.pickupAddressLine}</div>
                           <div style={{ color: "var(--text-secondary)" }}>Pincode: {selectedOrder.pickupPincode}</div>
                         </div>
                         <div>
                           <div style={{ color: "var(--text-muted)", fontWeight: "600", marginBottom: "2px" }}>DELIVERY DESTINATION</div>
-                          <div style={{ color: "var(--primary)", fontWeight: "700" }}>{selectedOrder.dropAddressLine}</div>
+                          <div style={{ color: "var(--primary)", fontWeight: "700" }}>{selectedOrder.receiverAddress || selectedOrder.dropAddressLine}</div>
                           <div style={{ color: "var(--text-secondary)" }}>Pincode: {selectedOrder.dropPincode}</div>
                         </div>
+                        {selectedOrder.status === "DELIVERED" && selectedOrder.deliveredToName && (
+                          <div style={{ padding: "8px", borderRadius: "var(--radius-sm)", backgroundColor: "var(--bg-app)", border: "1px solid var(--border)", color: "var(--status-delivered)", fontWeight: "700" }}>
+                            Delivery Confirmed: Handed over to {selectedOrder.deliveredToName}
+                            {selectedOrder.deliveryConfirmedAt ? ` (${new Date(selectedOrder.deliveryConfirmedAt).toLocaleString()})` : ""}
+                          </div>
+                        )}
                       </div>
 
                       {/* Status Transition Control buttons */}
@@ -641,6 +676,21 @@ export default function AgentDashboard({ user, onLogout, darkMode, setDarkMode }
 
                         {nextStatusOptions ? (
                           <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                            {selectedOrder.status === "OUT_FOR_DELIVERY" && (
+                              <div className="form-group" style={{ marginBottom: "0" }}>
+                                <label style={{ display: "block", fontSize: "0.68rem", fontWeight: "700", color: "var(--text-muted)", marginBottom: "4px" }}>
+                                  Confirm Recipient Name (Delivery Confirmation)
+                                </label>
+                                <input
+                                  type="text"
+                                  className="form-input"
+                                  placeholder={selectedOrder.receiverName || "Recipient name"}
+                                  value={deliveredToName}
+                                  onChange={(e) => setDeliveredToName(e.target.value)}
+                                  style={{ borderRadius: "var(--radius-sm)", fontSize: "0.75rem", padding: "6px 10px" }}
+                                />
+                              </div>
+                            )}
                             <div className="form-group" style={{ marginBottom: "0" }}>
                               <input
                                 type="text"
@@ -694,6 +744,8 @@ export default function AgentDashboard({ user, onLogout, darkMode, setDarkMode }
                         )}
                       </div>
                     </div>
+
+                    <AiEtaCard orderId={selectedOrder.id} status={selectedOrder.status} compact title="AI Delivery ETA Guidance" />
 
                     {/* Timeline History */}
                     <div className="table-card" style={{ padding: "20px", border: "1px solid var(--border)", borderRadius: "var(--radius-md)", backgroundColor: "var(--bg-card)" }}>
@@ -1101,6 +1153,13 @@ export default function AgentDashboard({ user, onLogout, darkMode, setDarkMode }
           </form>
         </div>
       )}
+
+      <FloatingDeliveryChat
+        orders={orders}
+        selectedOrderId={selectedOrderId}
+        viewerRole="AGENT"
+        user={user}
+      />
     </div>
   );
 }

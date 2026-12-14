@@ -22,8 +22,17 @@ function getStatusColor(status) {
 }
 
 // Generate a clean, responsive HTML email template
-function generateOrderStatusHTML(order, status, remarks) {
+function generateOrderStatusHTML(order, status, remarks, recipientLabel = null) {
   const customerName = `${order.customer.firstName} ${order.customer.lastName}`;
+  const greetingName = recipientLabel || customerName;
+  const senderDisplay = order.senderName || customerName;
+  const senderContact = order.senderPhone || order.customer.phone || "N/A";
+  const senderEmail = order.senderEmail || order.customer.email;
+  const senderAddress = order.senderAddress || order.pickupAddressLine;
+  const receiverDisplay = order.receiverName || "Recipient";
+  const receiverContact = order.receiverPhone || "N/A";
+  const receiverEmail = order.receiverEmail || "N/A";
+  const receiverAddress = order.receiverAddress || order.dropAddressLine;
   const statusColor = getStatusColor(status);
   
   // Create tracking timeline step highlights
@@ -78,7 +87,7 @@ function generateOrderStatusHTML(order, status, remarks) {
           <h1>LastMile Logistics</h1>
         </div>
         <div class="content">
-          <p style="font-size: 16px; margin-top: 0;">Dear ${customerName},</p>
+          <p style="font-size: 16px; margin-top: 0;">Dear ${greetingName},</p>
           <p style="font-size: 14px; line-height: 1.5; color: #4b5563;">
             We are writing to inform you that your consignment status has been updated. Please find the details of your tracking information below.
           </p>
@@ -98,13 +107,23 @@ function generateOrderStatusHTML(order, status, remarks) {
               <td><strong>${order.orderNumber}</strong></td>
             </tr>
             <tr>
-              <th>Pickup Address</th>
-              <td>${order.pickupAddressLine} (${order.pickupPincode})</td>
+              <th>Booked By</th>
+              <td>${customerName} (${order.customer.email})</td>
             </tr>
             <tr>
-              <th>Drop Address</th>
-              <td>${order.dropAddressLine} (${order.dropPincode})</td>
+              <th>Sender (Pickup)</th>
+              <td><strong>${senderDisplay}</strong> • ${senderContact} • ${senderEmail}<br>${senderAddress} (${order.pickupPincode})</td>
             </tr>
+            <tr>
+              <th>Receiver (Delivery)</th>
+              <td><strong>${receiverDisplay}</strong> • ${receiverContact} • ${receiverEmail}<br>${receiverAddress} (${order.dropPincode})</td>
+            </tr>
+            ${status === "DELIVERED" && order.deliveredToName ? `
+            <tr>
+              <th>Delivery Confirmation</th>
+              <td>Delivered to <strong>${order.deliveredToName}</strong>${order.deliveryConfirmedAt ? ` on ${new Date(order.deliveryConfirmedAt).toLocaleString()}` : ""}</td>
+            </tr>
+            ` : ""}
             <tr>
               <th>Weight (Billable)</th>
               <td>${order.billableWeight} kg</td>
@@ -173,11 +192,37 @@ export async function sendOrderStatusEmail(orderId, status, remarks) {
       return;
     }
 
-    const customerEmail = order.customer.email;
+    const recipientMap = new Map();
+    if (order.senderEmail) {
+      recipientMap.set(order.senderEmail.trim().toLowerCase(), {
+        email: order.senderEmail.trim(),
+        label: order.senderName || `${order.customer.firstName} ${order.customer.lastName}`
+      });
+    }
+    if (order.receiverEmail) {
+      const rxKey = order.receiverEmail.trim().toLowerCase();
+      if (!recipientMap.has(rxKey)) {
+        recipientMap.set(rxKey, {
+          email: order.receiverEmail.trim(),
+          label: order.receiverName || "Receiver"
+        });
+      }
+    }
+    if (order.customer?.email) {
+      const custKey = order.customer.email.trim().toLowerCase();
+      if (!recipientMap.has(custKey)) {
+        recipientMap.set(custKey, {
+          email: order.customer.email.trim(),
+          label: `${order.customer.firstName} ${order.customer.lastName}`
+        });
+      }
+    }
+
+    const recipients = Array.from(recipientMap.values());
+    const recipientEmailsText = recipients.map((r) => r.email).join(", ");
     const orderNumber = order.orderNumber;
     const subject = `[LastMile Logistics] Update on Consignment ${orderNumber} - Status: ${status.replace("_", " ")}`;
-    const htmlContent = generateOrderStatusHTML(order, status, remarks);
-    
+
     // Check SMTP config
     const host = process.env.SMTP_HOST;
     const port = process.env.SMTP_PORT;
@@ -192,7 +237,7 @@ export async function sendOrderStatusEmail(orderId, status, remarks) {
       console.log(`
 ========================================================================
 [SIMULATED EMAIL DISPATCH]
-To: ${customerEmail}
+To: ${recipientEmailsText}
 Subject: ${subject}
 From: ${from}
 Status Color: ${getStatusColor(status)}
@@ -200,30 +245,40 @@ Remarks: ${remarks || "None"}
 ------------------------------------------------------------------------
 HTML Body Preview (rendered summary):
 - Order: ${orderNumber}
-- Customer: ${order.customer.firstName} ${order.customer.lastName}
+- Booked By: ${order.customer.firstName} ${order.customer.lastName}
+- Sender: ${order.senderName || "N/A"} (${order.senderPhone || "N/A"})
+- Receiver: ${order.receiverName || "N/A"} (${order.receiverPhone || "N/A"})
 - Status Change: ${status}
 - Total Amount: ₹${Number(order.totalAmount).toFixed(2)}
-- Pickup: ${order.pickupAddressLine}
-- Drop: ${order.dropAddressLine}
+- Pickup: ${order.senderAddress || order.pickupAddressLine}
+- Drop: ${order.receiverAddress || order.dropAddressLine}
 ========================================================================
       `);
 
-      // Write notification record in DB (as simulated / logged)
-      await prisma.notification.create({
-        data: {
-          userId: order.customerId,
-          orderId: order.id,
-          type: "EMAIL",
-          message: `[Simulated SMTP] Subject: ${subject}. Status updated to ${status}. Remarks: ${remarks || 'None'}`,
-          status: "Simulated",
-          isSent: true,
-          sentAt: new Date()
-        }
-      });
+      // Write notification record in DB for booking customer and linked receiver if distinct
+      const notifUserIds = [order.customerId];
+      if (order.receiverCustomerId && order.receiverCustomerId !== order.customerId) {
+        notifUserIds.push(order.receiverCustomerId);
+      }
+      await Promise.all(
+        notifUserIds.map((uid) =>
+          prisma.notification.create({
+            data: {
+              userId: uid,
+              orderId: order.id,
+              type: "EMAIL",
+              message: `[Simulated SMTP] To: ${recipientEmailsText} | Subject: ${subject}. Status updated to ${status}. Remarks: ${remarks || "None"}`,
+              status: "Simulated",
+              isSent: true,
+              sentAt: new Date()
+            }
+          })
+        )
+      );
       return;
     }
 
-    // Real Nodemailer dispatch
+    // Real Nodemailer dispatch to all distinct parties (sender, receiver, booking customer)
     const transporter = nodemailer.createTransport({
       host,
       port: Number(port) || 587,
@@ -234,27 +289,39 @@ HTML Body Preview (rendered summary):
       }
     });
 
-    const info = await transporter.sendMail({
-      from,
-      to: customerEmail,
-      subject,
-      html: htmlContent
-    });
+    const sentIds = [];
+    for (const recipient of recipients) {
+      const htmlContent = generateOrderStatusHTML(order, status, remarks, recipient.label);
+      const info = await transporter.sendMail({
+        from,
+        to: recipient.email,
+        subject,
+        html: htmlContent
+      });
+      sentIds.push(info.messageId);
+      console.log(`[Email Service] Email sent successfully to ${recipient.email}: ${info.messageId}`);
+    }
 
-    console.log(`[Email Service] Email sent successfully to ${customerEmail}: ${info.messageId}`);
-
-    // Log to DB Notification table
-    await prisma.notification.create({
-      data: {
-        userId: order.customerId,
-        orderId: order.id,
-        type: "EMAIL",
-        message: `Email notification sent successfully. Subject: ${subject}`,
-        status: `Sent: ${info.messageId}`,
-        isSent: true,
-        sentAt: new Date()
-      }
-    });
+    // Log to DB Notification table for booking customer and linked receiver if distinct
+    const notifUserIds = [order.customerId];
+    if (order.receiverCustomerId && order.receiverCustomerId !== order.customerId) {
+      notifUserIds.push(order.receiverCustomerId);
+    }
+    await Promise.all(
+      notifUserIds.map((uid) =>
+        prisma.notification.create({
+          data: {
+            userId: uid,
+            orderId: order.id,
+            type: "EMAIL",
+            message: `Email notification sent to ${recipientEmailsText}. Subject: ${subject}`,
+            status: `Sent: ${sentIds[0] || "OK"}`.slice(0, 120),
+            isSent: true,
+            sentAt: new Date()
+          }
+        })
+      )
+    );
 
   } catch (error) {
     console.error(`[Email Service] Failed to send order status email:`, error);

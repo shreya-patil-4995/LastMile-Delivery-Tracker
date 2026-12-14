@@ -25,12 +25,13 @@ import {
   User,
   LogOut,
   Sparkles,
+  Bot,
 } from "lucide-react-native";
 import { io } from "socket.io-client";
 import {
   api,
   getSocketUrl,
-  isTransientNetworkError,
+  isAuthOrTransientError,
   startForegroundPolling,
 } from "../utils/api";
 import SidebarDrawer from "../components/SidebarDrawer";
@@ -44,9 +45,11 @@ import AdminCODModule from "../components/admin/AdminCODModule";
 import AdminFailedModule from "../components/admin/AdminFailedModule";
 import AdminNotificationsModule from "../components/admin/AdminNotificationsModule";
 import AdminSettingsModule from "../components/admin/AdminSettingsModule";
+import AdminAiAgentModule from "../components/admin/AdminAiAgentModule";
 
 const ADMIN_NAV_ITEMS = [
   { key: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { key: "ai-agent", label: "AI Logistics Agent", icon: Bot },
   { key: "orders", label: "Orders", icon: Package },
   { key: "customers", label: "Customers", icon: Users },
   { key: "agents", label: "Delivery Agents", icon: Truck },
@@ -86,7 +89,7 @@ export default function AdminDashboardScreen({
   const loadGlobalAlerts = useCallback(async () => {
     try {
       const [ordersRes, customersRes] = await Promise.all([
-        api.getOrders({ limit: 100 }),
+        api.getOrders({ limit: 50, includeTracking: 1 }),
         api.getCustomers(),
       ]);
 
@@ -125,8 +128,8 @@ export default function AdminDashboardScreen({
       alerts.sort((a, b) => b.createdAt - a.createdAt);
       setNotifications(alerts.slice(0, 10));
     } catch (err) {
-      if (!isTransientNetworkError(err)) {
-        console.error("Error loading global alerts:", err);
+      if (!isAuthOrTransientError(err)) {
+        console.warn("Global alerts warning:", err?.message || err);
       }
     }
   }, []);
@@ -204,6 +207,8 @@ export default function AdminDashboardScreen({
             onViewFailed={() => setActiveModule("failed")}
           />
         );
+      case "ai-agent":
+        return <AdminAiAgentModule theme={theme} />;
       case "orders":
         return (
           <AdminOrdersModule

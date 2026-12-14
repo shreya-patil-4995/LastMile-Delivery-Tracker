@@ -11,6 +11,7 @@ import CODChargesModule from "./modules/CODChargesModule";
 import FailedDeliveriesModule from "./modules/FailedDeliveriesModule";
 import NotificationsModule from "./modules/NotificationsModule";
 import SettingsModule from "./modules/SettingsModule";
+import AiLogisticsAgentModule from "./modules/AiLogisticsAgentModule";
 import AgentDashboard from "./modules/AgentDashboard";
 import CustomerDashboard from "./modules/CustomerDashboard";
 import { api } from "./utils/api";
@@ -95,7 +96,7 @@ export default function App() {
   async function loadGlobalAlerts() {
     try {
       const [ordersRes, customersRes] = await Promise.all([
-        api.getOrders({ limit: 100 }),
+        api.getOrders({ limit: 50, includeTracking: 1 }),
         api.getCustomers()
       ]);
 
@@ -170,8 +171,8 @@ export default function App() {
     setLoginError("");
     setLoginLoading(true);
     try {
-      const coords = await captureLoginCoords();
-      const res = await api.login(loginEmail, loginPassword, coords);
+      // Do not block login for 2.5s waiting on browser geolocation
+      const res = await api.login(loginEmail, loginPassword, null);
       if (res.success && (res.user.role === "ADMIN" || res.user.role === "AGENT" || res.user.role === "CUSTOMER")) {
         localStorage.setItem("token", res.token);
         localStorage.setItem("user", JSON.stringify(res.user));
@@ -179,6 +180,14 @@ export default function App() {
         setUser(res.user);
         if (res.user.role === "AGENT") {
           setActiveModule("agent-dashboard");
+          captureLoginCoords()
+            .then((coords) => {
+              if (coords?.latitude != null && coords?.longitude != null) {
+                return api.updateAgentLocation(coords.latitude, coords.longitude);
+              }
+              return null;
+            })
+            .catch(() => {});
         } else if (res.user.role === "CUSTOMER") {
           setActiveModule("customer-dashboard");
         } else {
@@ -416,6 +425,8 @@ export default function App() {
             onViewFailed={viewFailedDeliveries}
           />
         );
+      case "ai-agent":
+        return <AiLogisticsAgentModule />;
       case "orders":
         return (
           <OrdersModule

@@ -17,6 +17,7 @@ import {
   TrendingUp,
   Globe,
   Sparkles,
+  Bot,
 } from "lucide-react";
 
 export default function Sidebar({
@@ -30,6 +31,7 @@ export default function Sidebar({
 }) {
   const menuItems = [
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+    { id: "ai-agent", label: "AI Logistics Agent", icon: Bot },
     { id: "orders", label: "Orders", icon: Package },
     { id: "customers", label: "Customers", icon: Users },
     { id: "agents", label: "Delivery Agents", icon: Truck },

@@ -10,6 +10,8 @@ import {
 } from "../services/order.service.js";
 import { getOrderRecommendationsWithHistory } from "../services/agentAssignment.service.js";
 import { detectParcelDimensionsFromImage } from "../services/visionDimension.service.js";
+import { predictEtaForOrderId } from "../services/etaPrediction.service.js";
+import { isCustomerPartyOnOrder } from "../utils/partyValidation.js";
 
 export const createOrder = async (req, res) => {
 
@@ -40,7 +42,7 @@ export const createOrder = async (req, res) => {
 
     catch (err) {
 
-        res.status(400).json({
+        res.status(err.statusCode || 400).json({
 
             success: false,
 
@@ -56,7 +58,7 @@ export const getAllOrders = async (req, res) => {
 
     try {
 
-        const orders = await getAllOrdersService(req.query);
+        const orders = await getAllOrdersService(req.query, req.user);
 
         res.json({
 
@@ -98,6 +100,13 @@ export const getOrderById = async (req, res) => {
 
         }
 
+        if (req.user.role === "CUSTOMER" && !isCustomerPartyOnOrder(order, req.user)) {
+            return res.status(403).json({
+                success: false,
+                message: "Forbidden: You do not have access to this shipment."
+            });
+        }
+
         res.json({
 
             success: true,
@@ -114,6 +123,59 @@ export const getOrderById = async (req, res) => {
 
             message: err.message
 
+        });
+
+    }
+
+};
+
+export const getOrderEta = async (req, res) => {
+
+    try {
+
+        const orderId = Number(req.params.id);
+        if (!Number.isFinite(orderId) || orderId <= 0) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid order ID."
+            });
+        }
+
+        const order = await getOrderByIdService(orderId);
+        if (!order) {
+            return res.status(404).json({
+                success: false,
+                message: "Order not found."
+            });
+        }
+
+        if (req.user.role === "CUSTOMER" && !isCustomerPartyOnOrder(order, req.user)) {
+            return res.status(403).json({
+                success: false,
+                message: "Forbidden: You can only view ETA for shipments linked to your account."
+            });
+        }
+
+        if (req.user.role === "AGENT" && order.assignedAgentId !== req.user.id) {
+            return res.status(403).json({
+                success: false,
+                message: "Forbidden: You can only view ETA for shipments assigned to you."
+            });
+        }
+
+        const skipCache = String(req.query.refresh || "").toLowerCase() === "true";
+        const eta = await predictEtaForOrderId(orderId, { skipCache });
+
+        res.json({
+            success: true,
+            data: eta
+        });
+
+    } catch (err) {
+
+        res.status(err.statusCode || 500).json({
+            success: false,
+            message: err.message
         });
 
     }
@@ -149,7 +211,8 @@ export const assignAgent = async (req, res) => {
 
             {
                 override: Boolean(req.body.override),
-                overrideReason: req.body.overrideReason
+                overrideReason: req.body.overrideReason,
+                io: req.app.get("io")
             }
 
         );
@@ -208,7 +271,14 @@ export const updateOrderStatus = async (req, res) => {
 
             req.body.remarks,
 
-            req.user.id
+            req.user.id,
+
+            {
+                deliveredToName: req.body.deliveredToName,
+                deliveryConfirmationNote: req.body.deliveryConfirmationNote
+            },
+
+            req.app.get("io")
 
         );
 

@@ -20,6 +20,7 @@ import {
 } from "lucide-react-native";
 import StatusBadge from "../StatusBadge";
 import LeafletMapView from "../LeafletMapView";
+import AiEtaCard from "../AiEtaCard";
 import { api } from "../../utils/api";
 import { getCurrentGpsCoordinates } from "../../utils/location";
 
@@ -433,15 +434,34 @@ export default function TrackShipmentTab({
             theme={theme}
           />
           <InfoRow
+            label="Sender (Pickup)"
+            value={`${order.senderName || `${order.customer?.firstName || ""} ${order.customer?.lastName || ""}`.trim()} • ${order.senderPhone || order.customer?.phone || "N/A"} • ${order.senderEmail || order.customer?.email || "N/A"}`}
+            theme={theme}
+          />
+          <InfoRow
             label="Pickup Address"
-            value={`${order.pickupAddressLine} (${order.pickupPincode})`}
+            value={`${order.senderAddress || order.pickupAddressLine} (${order.pickupPincode})`}
+            theme={theme}
+          />
+          <InfoRow
+            label="Receiver (Delivery)"
+            value={`${order.receiverName || "Recipient"} • ${order.receiverPhone || "N/A"} • ${order.receiverEmail || "N/A"}`}
             theme={theme}
           />
           <InfoRow
             label="Delivery Address"
-            value={`${order.dropAddressLine} (${order.dropPincode})`}
+            value={`${order.receiverAddress || order.dropAddressLine} (${order.dropPincode})`}
             theme={theme}
           />
+          {order.status === "DELIVERED" && !!order.deliveredToName && (
+            <InfoRow
+              label="Delivery Confirmed"
+              value={`Handed to ${order.deliveredToName}${order.deliveryConfirmedAt ? ` • ${new Date(order.deliveryConfirmedAt).toLocaleString()}` : ""}`}
+              valueColor={theme.status.DELIVERED.dot}
+              valueBold
+              theme={theme}
+            />
+          )}
           <InfoRow
             label="Volumetric Weight"
             value={`${Number(order.volumetricWeight).toFixed(2)} kg`}
@@ -595,6 +615,13 @@ export default function TrackShipmentTab({
               </View>
             )}
           </View>
+
+        <AiEtaCard
+          theme={theme}
+          orderId={order.id}
+          status={order.status}
+          title="Live AI Delivery ETA"
+        />
 
         <View>
           <View style={styles.logsHeader}>

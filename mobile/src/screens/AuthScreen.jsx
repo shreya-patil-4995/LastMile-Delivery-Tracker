@@ -43,12 +43,20 @@ export default function AuthScreen({ theme, onLoginSuccess }) {
 
     setLoginLoading(true);
     try {
-      const gpsPromise = getCurrentGpsCoordinates().catch(() => null);
-      const timeoutPromise = new Promise((resolve) => setTimeout(() => resolve(null), 3000));
-      const coords = await Promise.race([gpsPromise, timeoutPromise]);
-      const res = await api.login(loginEmail.trim(), loginPassword, coords);
+      // Authenticate immediately without blocking 3s on GPS hardware
+      const res = await api.login(loginEmail.trim(), loginPassword, null);
       if (res.success && ["ADMIN", "AGENT", "CUSTOMER"].includes(res.user?.role)) {
         await onLoginSuccess(res.token, res.user);
+        if (res.user.role === "AGENT") {
+          getCurrentGpsCoordinates()
+            .then((coords) => {
+              if (coords?.latitude != null && coords?.longitude != null) {
+                return api.updateAgentLocation(coords.latitude, coords.longitude);
+              }
+              return null;
+            })
+            .catch(() => {});
+        }
       } else {
         setLoginError("Access denied. Authorized role is required.");
       }

@@ -38,13 +38,15 @@ import { io } from "socket.io-client";
 import {
   api,
   getSocketUrl,
-  isTransientNetworkError,
+  isAuthOrTransientError,
   startForegroundPolling,
 } from "../utils/api";
 import { getCurrentGpsCoordinates, watchGpsPosition } from "../utils/location";
 import SidebarDrawer from "../components/SidebarDrawer";
 import StatusBadge from "../components/StatusBadge";
 import LeafletMapView from "../components/LeafletMapView";
+import AiEtaCard from "../components/AiEtaCard";
+import FloatingDeliveryChat from "../components/FloatingDeliveryChat";
 
 const FAILURE_REASONS = [
   "Customer Not Available",
@@ -159,6 +161,7 @@ export default function AgentDashboardScreen({
   const [refreshing, setRefreshing] = useState(false);
 
   const [remarks, setRemarks] = useState("");
+  const [deliveredToName, setDeliveredToName] = useState("");
   const [submittingStatus, setSubmittingStatus] = useState(false);
 
   // Failure modal state
@@ -215,8 +218,8 @@ export default function AgentDashboardScreen({
       if (ordersRes.success) setOrders(ordersRes.data || []);
       if (notificationsRes.success) setNotifications(notificationsRes.data || []);
     } catch (err) {
-      if (!isTransientNetworkError(err)) {
-        console.error("Error loading agent dashboard:", err);
+      if (!isAuthOrTransientError(err)) {
+        console.warn("Agent dashboard warning:", err?.message || err);
       }
     } finally {
       setRefreshing(false);
@@ -309,9 +312,17 @@ export default function AgentDashboardScreen({
   const handleStatusChange = async (orderId, nextStatus) => {
     setSubmittingStatus(true);
     try {
-      const res = await api.updateAgentOrderStatus(orderId, nextStatus, remarks);
+      const confirmation =
+        nextStatus === "DELIVERED"
+          ? {
+              deliveredToName:
+                deliveredToName.trim() || selectedOrder?.receiverName || "Recipient",
+            }
+          : {};
+      const res = await api.updateAgentOrderStatus(orderId, nextStatus, remarks, confirmation);
       if (res.success) {
         setRemarks("");
+        setDeliveredToName("");
         await loadDashboardData();
       }
     } catch (err) {
@@ -839,31 +850,44 @@ export default function AgentDashboardScreen({
               <View style={styles.row2}>
                 <View style={styles.col2}>
                   <Text style={[styles.microLabel, { color: theme.textMuted }]}>
-                    RECIPIENT CUSTOMER
+                    SENDER (PICKUP)
                   </Text>
                   <Text style={[styles.boldVal, { color: theme.primary }]}>
-                    {selectedOrder.customer?.firstName} {selectedOrder.customer?.lastName}
+                    {selectedOrder.senderName || `${selectedOrder.customer?.firstName || ""} ${selectedOrder.customer?.lastName || ""}`.trim()}
                   </Text>
                   <View style={styles.phoneRow}>
                     <Phone size={12} color={theme.textSecondary} />
                     <Text style={{ fontSize: 12, color: theme.textSecondary }}>
-                      {selectedOrder.customer?.phone}
+                      {selectedOrder.senderPhone || selectedOrder.customer?.phone || "N/A"}
                     </Text>
                   </View>
+                  <Text style={{ fontSize: 10, color: theme.textMuted }} numberOfLines={1}>
+                    {selectedOrder.senderEmail || selectedOrder.customer?.email || "N/A"}
+                  </Text>
                 </View>
 
                 <View style={styles.col2}>
                   <Text style={[styles.microLabel, { color: theme.textMuted }]}>
-                    PAYMENT / WEIGHT
+                    RECEIVER (DELIVERY)
                   </Text>
                   <Text style={[styles.boldVal, { color: theme.primary }]}>
-                    {selectedOrder.paymentType}
+                    {selectedOrder.receiverName || "Recipient"}
                   </Text>
-                  <Text style={{ fontSize: 12, color: theme.textSecondary, marginTop: 2 }}>
-                    COD: ₹{selectedOrder.codCharge} | {selectedOrder.billableWeight} kg
+                  <View style={styles.phoneRow}>
+                    <Phone size={12} color={theme.textSecondary} />
+                    <Text style={{ fontSize: 12, color: theme.textSecondary }}>
+                      {selectedOrder.receiverPhone || "N/A"}
+                    </Text>
+                  </View>
+                  <Text style={{ fontSize: 10, color: theme.textMuted }} numberOfLines={1}>
+                    {selectedOrder.receiverEmail || "N/A"}
                   </Text>
                 </View>
               </View>
+
+              <Text style={{ fontSize: 12, color: theme.textSecondary }}>
+                Payment: <Text style={{ fontWeight: "700", color: theme.primary }}>{selectedOrder.paymentType}</Text> | COD: ₹{selectedOrder.codCharge} | {selectedOrder.billableWeight} kg
+              </Text>
 
               <View style={[styles.dashedDivider, { borderTopColor: theme.border }]}>
                 <View style={{ marginBottom: 10 }}>
@@ -871,7 +895,7 @@ export default function AgentDashboardScreen({
                     PICKUP LOCATION
                   </Text>
                   <Text style={[styles.boldVal, { color: theme.primary }]}>
-                    {selectedOrder.pickupAddressLine}
+                    {selectedOrder.senderAddress || selectedOrder.pickupAddressLine}
                   </Text>
                   <Text style={{ fontSize: 12, color: theme.textSecondary }}>
                     Pincode: {selectedOrder.pickupPincode}
@@ -882,12 +906,17 @@ export default function AgentDashboardScreen({
                     DELIVERY DESTINATION
                   </Text>
                   <Text style={[styles.boldVal, { color: theme.primary }]}>
-                    {selectedOrder.dropAddressLine}
+                    {selectedOrder.receiverAddress || selectedOrder.dropAddressLine}
                   </Text>
                   <Text style={{ fontSize: 12, color: theme.textSecondary }}>
                     Pincode: {selectedOrder.dropPincode}
                   </Text>
                 </View>
+                {selectedOrder.status === "DELIVERED" && !!selectedOrder.deliveredToName && (
+                  <Text style={{ fontSize: 11, color: theme.status.DELIVERED.dot, fontWeight: "700", marginTop: 8 }}>
+                    Confirmed Delivered To: {selectedOrder.deliveredToName}
+                  </Text>
+                )}
               </View>
 
               <View style={[styles.solidDivider, { borderTopColor: theme.border }]}>
@@ -902,6 +931,27 @@ export default function AgentDashboardScreen({
 
                 {nextStatusOptions ? (
                   <View style={{ gap: 10 }}>
+                    {selectedOrder.status === "OUT_FOR_DELIVERY" && (
+                      <View style={{ gap: 4 }}>
+                        <Text style={{ fontSize: 10, fontWeight: "700", color: theme.textMuted }}>
+                          CONFIRM RECIPIENT NAME (DELIVERY CONFIRMATION)
+                        </Text>
+                        <TextInput
+                          style={[
+                            styles.input,
+                            {
+                              backgroundColor: theme.bgCard,
+                              borderColor: theme.border,
+                              color: theme.textPrimary,
+                            },
+                          ]}
+                          placeholder={selectedOrder.receiverName || "Recipient name"}
+                          placeholderTextColor={theme.textMuted}
+                          value={deliveredToName}
+                          onChangeText={setDeliveredToName}
+                        />
+                      </View>
+                    )}
                     <TextInput
                       style={[
                         styles.input,
@@ -986,6 +1036,14 @@ export default function AgentDashboardScreen({
                 )}
               </View>
             </View>
+
+            <AiEtaCard
+              theme={theme}
+              orderId={selectedOrder.id}
+              status={selectedOrder.status}
+              compact
+              title="AI Delivery ETA Guidance"
+            />
 
             {/* Live GPS Routing Map */}
             <View style={{ gap: 10 }}>
@@ -1647,6 +1705,14 @@ export default function AgentDashboardScreen({
           </View>
         </TouchableOpacity>
       </Modal>
+
+      <FloatingDeliveryChat
+        theme={theme}
+        orders={orders}
+        selectedOrderId={selectedOrderId}
+        viewerRole="AGENT"
+        user={user}
+      />
     </View>
   );
 }

@@ -37,6 +37,8 @@ import { SelectField, SelectPickerModal } from "../SelectPickerModal";
 import { fetchMapAddressSuggestions } from "../../utils/addressAndVision";
 import LiveCameraDimensionModal from "../LiveCameraDimensionModal";
 import AssignAgentModal from "./AssignAgentModal";
+import AiEtaCard from "../AiEtaCard";
+import DeliveryChatPanel from "../DeliveryChatPanel";
 import { OBJECT_TYPE_OPTIONS } from "../../utils/objectTypes";
 
 const TRACK_STEPS = [
@@ -111,7 +113,13 @@ export default function AdminOrdersModule({
 
   const [newOrder, setNewOrder] = useState({
     customerId: prefilledCustomerId ? String(prefilledCustomerId) : "",
+    senderName: "",
+    senderPhone: "",
+    senderEmail: "",
     pickupAddress: "",
+    receiverName: "",
+    receiverPhone: "",
+    receiverEmail: "",
     dropAddress: "",
     lengthCm: "",
     widthCm: "",
@@ -189,20 +197,34 @@ export default function AdminOrdersModule({
     setErrorMessage("");
     if (
       !newOrder.customerId ||
+      !newOrder.senderName.trim() ||
+      !newOrder.senderPhone.trim() ||
+      !newOrder.senderEmail.trim() ||
       !newOrder.pickupAddress.trim() ||
+      !newOrder.receiverName.trim() ||
+      !newOrder.receiverPhone.trim() ||
+      !newOrder.receiverEmail.trim() ||
       !newOrder.dropAddress.trim() ||
       !newOrder.lengthCm ||
       !newOrder.widthCm ||
       !newOrder.heightCm ||
       !newOrder.actualWeight
     ) {
-      setErrorMessage("Please fill all required fields.");
+      setErrorMessage("Please fill all required customer, sender, receiver, and parcel fields.");
       return;
     }
 
     try {
       const res = await api.createOrder({
         customerId: Number(newOrder.customerId),
+        senderName: newOrder.senderName.trim(),
+        senderPhone: newOrder.senderPhone.trim(),
+        senderEmail: newOrder.senderEmail.trim(),
+        senderAddress: newOrder.pickupAddress.trim(),
+        receiverName: newOrder.receiverName.trim(),
+        receiverPhone: newOrder.receiverPhone.trim(),
+        receiverEmail: newOrder.receiverEmail.trim(),
+        receiverAddress: newOrder.dropAddress.trim(),
         pickupAddress: newOrder.pickupAddress.trim(),
         dropAddress: newOrder.dropAddress.trim(),
         pickupLat: pickupCoords?.lat,
@@ -235,7 +257,13 @@ export default function AdminOrdersModule({
         setVisionResult(null);
         setNewOrder({
           customerId: "",
+          senderName: "",
+          senderPhone: "",
+          senderEmail: "",
           pickupAddress: "",
+          receiverName: "",
+          receiverPhone: "",
+          receiverEmail: "",
           dropAddress: "",
           lengthCm: "",
           widthCm: "",
@@ -485,7 +513,16 @@ export default function AdminOrdersModule({
             label: `${c.firstName} ${c.lastName} (${c.email})`,
           })),
           selectedValue: newOrder.customerId,
-          onSelect: (v) => setNewOrder({ ...newOrder, customerId: v }),
+          onSelect: (v) => {
+            const matched = customers.find((c) => String(c.id) === String(v));
+            setNewOrder((prev) => ({
+              ...prev,
+              customerId: v,
+              senderName: matched ? `${matched.firstName} ${matched.lastName}`.trim() : prev.senderName,
+              senderPhone: matched?.phone || prev.senderPhone,
+              senderEmail: matched?.email || prev.senderEmail,
+            }));
+          },
         };
       case "newOrderType":
         return {
@@ -666,9 +703,8 @@ export default function AdminOrdersModule({
               </View>
 
               <Text style={{ fontSize: 12, fontWeight: "600", color: theme.textPrimary }}>
-                {order.customer
-                  ? `${order.customer.firstName} ${order.customer.lastName}`
-                  : "System User"}
+                {order.senderName || (order.customer ? `${order.customer.firstName} ${order.customer.lastName}` : "System User")}
+                {order.receiverName ? ` ➔ ${order.receiverName}` : ""}
               </Text>
 
               <Text style={{ fontSize: 11, color: theme.textSecondary }} numberOfLines={2}>
@@ -732,8 +768,17 @@ export default function AdminOrdersModule({
                     <Compass size={15} color={theme.textSecondary} />
                   </TouchableOpacity>
                   <TouchableOpacity
-                    style={[styles.iconBtn, { backgroundColor: theme.bgCard, borderColor: theme.border }]}
+                    disabled={order.status === "DELIVERED"}
+                    style={[
+                      styles.iconBtn,
+                      {
+                        backgroundColor: theme.bgCard,
+                        borderColor: theme.border,
+                        opacity: order.status === "DELIVERED" ? 0.4 : 1,
+                      },
+                    ]}
                     onPress={() => {
+                      if (order.status === "DELIVERED") return;
                       setSelectedOrder(order);
                       setAssignAgentOpen(true);
                     }}
@@ -841,20 +886,33 @@ export default function AdminOrdersModule({
 
             {selectedOrder && (
               <ScrollView style={{ maxHeight: 480 }} contentContainerStyle={{ padding: 16, gap: 14 }}>
-                <View style={[styles.subBox, { backgroundColor: theme.bgApp, borderColor: theme.border }]}>
+                <View style={[styles.subBox, { backgroundColor: theme.bgApp, borderColor: theme.border, gap: 4 }]}>
                   <View style={styles.subBoxHeader}>
                     <Users size={15} color={theme.primary} />
-                    <Text style={[styles.subBoxTitle, { color: theme.textPrimary }]}>Customer Info</Text>
+                    <Text style={[styles.subBoxTitle, { color: theme.textPrimary }]}>
+                      Sender, Receiver & Booking Customer
+                    </Text>
                   </View>
-                  <Text style={{ fontSize: 13, fontWeight: "700", color: theme.textPrimary }}>
-                    {selectedOrder.customer?.firstName} {selectedOrder.customer?.lastName}
+                  <Text style={{ fontSize: 12, fontWeight: "700", color: theme.textPrimary }}>
+                    Sender: {selectedOrder.senderName || `${selectedOrder.customer?.firstName || ""} ${selectedOrder.customer?.lastName || ""}`.trim()}
                   </Text>
-                  <Text style={{ fontSize: 12, color: theme.textSecondary }}>
-                    Email: {selectedOrder.customer?.email}
+                  <Text style={{ fontSize: 11, color: theme.textSecondary }}>
+                    {selectedOrder.senderPhone || selectedOrder.customer?.phone || "N/A"} • {selectedOrder.senderEmail || selectedOrder.customer?.email || "N/A"}
                   </Text>
-                  <Text style={{ fontSize: 12, color: theme.textSecondary }}>
-                    Phone: {selectedOrder.customer?.phone}
+                  <Text style={{ fontSize: 12, fontWeight: "700", color: theme.textPrimary, marginTop: 4 }}>
+                    Receiver: {selectedOrder.receiverName || "Recipient"}
                   </Text>
+                  <Text style={{ fontSize: 11, color: theme.textSecondary }}>
+                    {selectedOrder.receiverPhone || "N/A"} • {selectedOrder.receiverEmail || "N/A"}
+                  </Text>
+                  <Text style={{ fontSize: 10, color: theme.textMuted, marginTop: 4 }}>
+                    Booked By: {selectedOrder.customer?.firstName} {selectedOrder.customer?.lastName} ({selectedOrder.customer?.email})
+                  </Text>
+                  {selectedOrder.status === "DELIVERED" && !!selectedOrder.deliveredToName && (
+                    <Text style={{ fontSize: 11, color: theme.status.DELIVERED.dot, fontWeight: "700", marginTop: 4 }}>
+                      Delivery Confirmed: Handed to {selectedOrder.deliveredToName}
+                    </Text>
+                  )}
                 </View>
 
                 <View style={[styles.subBox, { backgroundColor: theme.bgApp, borderColor: theme.border }]}>
@@ -961,6 +1019,20 @@ export default function AdminOrdersModule({
                     </Text>
                   </View>
                 </View>
+
+                <AiEtaCard
+                  theme={theme}
+                  orderId={selectedOrder.id}
+                  status={selectedOrder.status}
+                  title="AI Multi-Factor Delivery ETA"
+                />
+
+                <DeliveryChatPanel
+                  theme={theme}
+                  orderId={selectedOrder.id}
+                  orderStatus={selectedOrder.status}
+                  title="Delivery Chat History (Admin Reference)"
+                />
 
                 <View style={{ gap: 8 }}>
                   <Text style={{ fontSize: 13, fontWeight: "800", color: theme.textPrimary }}>
@@ -1388,72 +1460,154 @@ export default function AdminOrdersModule({
                 theme={theme}
               />
 
-              <View>
-                <View style={styles.rowBetween}>
-                  <Text style={[styles.label, { color: theme.textSecondary }]}>
-                    Pickup Address *
-                  </Text>
-                  <Text style={{ fontSize: 10, fontWeight: "700", color: pickupCoords?.lat ? "#10b981" : theme.textMuted }}>
-                    {pickupCoords?.lat ? "✓ Map Coordinates Set" : "Optional: pick map suggestion"}
-                  </Text>
-                </View>
-                <TextInput
-                  style={[
-                    styles.input,
-                    { backgroundColor: theme.bgApp, borderColor: theme.border, color: theme.textPrimary },
-                  ]}
-                  placeholder="Type street/area and select map suggestion..."
-                  placeholderTextColor={theme.textMuted}
-                  value={newOrder.pickupAddress}
-                  onChangeText={(v) => handleAdminAddressChange(v, "pickup")}
-                />
-                {pickupSuggestions.length > 0 && (
-                  <View style={{ borderWidth: 1, borderColor: theme.border, borderRadius: 4, backgroundColor: theme.bgCard, marginTop: 4 }}>
-                    {pickupSuggestions.map((s, idx) => (
-                      <TouchableOpacity
-                        key={idx}
-                        style={{ padding: 8, borderBottomWidth: idx === pickupSuggestions.length - 1 ? 0 : 1, borderBottomColor: theme.border }}
-                        onPress={() => handleSelectAdminSuggestion(s, "pickup")}
-                      >
-                        <Text style={{ fontSize: 11, color: theme.textPrimary }}>{s.formatted}</Text>
-                      </TouchableOpacity>
-                    ))}
+              {/* SENDER DETAILS */}
+              <View style={[styles.subBox, { backgroundColor: theme.bgApp, borderColor: theme.border, gap: 8 }]}>
+                <Text style={{ fontSize: 11, fontWeight: "800", color: theme.primary }}>
+                  SENDER (PICKUP PARTY)
+                </Text>
+                <View style={styles.row2}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.label, { color: theme.textSecondary }]}>Sender Name *</Text>
+                    <TextInput
+                      style={[styles.input, { backgroundColor: theme.bgCard, borderColor: theme.border, color: theme.textPrimary }]}
+                      placeholder="Sender name"
+                      placeholderTextColor={theme.textMuted}
+                      value={newOrder.senderName}
+                      onChangeText={(v) => setNewOrder({ ...newOrder, senderName: v })}
+                    />
                   </View>
-                )}
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.label, { color: theme.textSecondary }]}>Sender Contact *</Text>
+                    <TextInput
+                      style={[styles.input, { backgroundColor: theme.bgCard, borderColor: theme.border, color: theme.textPrimary }]}
+                      placeholder="10-digit phone"
+                      placeholderTextColor={theme.textMuted}
+                      keyboardType="phone-pad"
+                      value={newOrder.senderPhone}
+                      onChangeText={(v) => setNewOrder({ ...newOrder, senderPhone: v })}
+                    />
+                  </View>
+                </View>
+                <View>
+                  <Text style={[styles.label, { color: theme.textSecondary }]}>Sender Email *</Text>
+                  <TextInput
+                    style={[styles.input, { backgroundColor: theme.bgCard, borderColor: theme.border, color: theme.textPrimary }]}
+                    placeholder="sender@gmail.com"
+                    placeholderTextColor={theme.textMuted}
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    value={newOrder.senderEmail}
+                    onChangeText={(v) => setNewOrder({ ...newOrder, senderEmail: v })}
+                  />
+                </View>
+                <View>
+                  <View style={styles.rowBetween}>
+                    <Text style={[styles.label, { color: theme.textSecondary }]}>
+                      Sender Complete Pickup Address *
+                    </Text>
+                    <Text style={{ fontSize: 10, fontWeight: "700", color: pickupCoords?.lat ? "#10b981" : theme.textMuted }}>
+                      {pickupCoords?.lat ? "✓ Map Coordinates Set" : "Optional: pick map suggestion"}
+                    </Text>
+                  </View>
+                  <TextInput
+                    style={[
+                      styles.input,
+                      { backgroundColor: theme.bgCard, borderColor: theme.border, color: theme.textPrimary },
+                    ]}
+                    placeholder="Type street/area and select map suggestion..."
+                    placeholderTextColor={theme.textMuted}
+                    value={newOrder.pickupAddress}
+                    onChangeText={(v) => handleAdminAddressChange(v, "pickup")}
+                  />
+                  {pickupSuggestions.length > 0 && (
+                    <View style={{ borderWidth: 1, borderColor: theme.border, borderRadius: 4, backgroundColor: theme.bgCard, marginTop: 4 }}>
+                      {pickupSuggestions.map((s, idx) => (
+                        <TouchableOpacity
+                          key={idx}
+                          style={{ padding: 8, borderBottomWidth: idx === pickupSuggestions.length - 1 ? 0 : 1, borderBottomColor: theme.border }}
+                          onPress={() => handleSelectAdminSuggestion(s, "pickup")}
+                        >
+                          <Text style={{ fontSize: 11, color: theme.textPrimary }}>{s.formatted}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  )}
+                </View>
               </View>
 
-              <View>
-                <View style={styles.rowBetween}>
-                  <Text style={[styles.label, { color: theme.textSecondary }]}>
-                    Drop Address *
-                  </Text>
-                  <Text style={{ fontSize: 10, fontWeight: "700", color: dropCoords?.lat ? "#10b981" : theme.textMuted }}>
-                    {dropCoords?.lat ? "✓ Map Coordinates Set" : "Optional: pick map suggestion"}
-                  </Text>
-                </View>
-                <TextInput
-                  style={[
-                    styles.input,
-                    { backgroundColor: theme.bgApp, borderColor: theme.border, color: theme.textPrimary },
-                  ]}
-                  placeholder="Type street/area and select map suggestion..."
-                  placeholderTextColor={theme.textMuted}
-                  value={newOrder.dropAddress}
-                  onChangeText={(v) => handleAdminAddressChange(v, "drop")}
-                />
-                {dropSuggestions.length > 0 && (
-                  <View style={{ borderWidth: 1, borderColor: theme.border, borderRadius: 4, backgroundColor: theme.bgCard, marginTop: 4 }}>
-                    {dropSuggestions.map((s, idx) => (
-                      <TouchableOpacity
-                        key={idx}
-                        style={{ padding: 8, borderBottomWidth: idx === dropSuggestions.length - 1 ? 0 : 1, borderBottomColor: theme.border }}
-                        onPress={() => handleSelectAdminSuggestion(s, "drop")}
-                      >
-                        <Text style={{ fontSize: 11, color: theme.textPrimary }}>{s.formatted}</Text>
-                      </TouchableOpacity>
-                    ))}
+              {/* RECEIVER DETAILS */}
+              <View style={[styles.subBox, { backgroundColor: theme.bgApp, borderColor: theme.border, gap: 8 }]}>
+                <Text style={{ fontSize: 11, fontWeight: "800", color: theme.primary }}>
+                  RECEIVER (DELIVERY PARTY)
+                </Text>
+                <View style={styles.row2}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.label, { color: theme.textSecondary }]}>Receiver Name *</Text>
+                    <TextInput
+                      style={[styles.input, { backgroundColor: theme.bgCard, borderColor: theme.border, color: theme.textPrimary }]}
+                      placeholder="Receiver name"
+                      placeholderTextColor={theme.textMuted}
+                      value={newOrder.receiverName}
+                      onChangeText={(v) => setNewOrder({ ...newOrder, receiverName: v })}
+                    />
                   </View>
-                )}
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.label, { color: theme.textSecondary }]}>Receiver Contact *</Text>
+                    <TextInput
+                      style={[styles.input, { backgroundColor: theme.bgCard, borderColor: theme.border, color: theme.textPrimary }]}
+                      placeholder="10-digit phone"
+                      placeholderTextColor={theme.textMuted}
+                      keyboardType="phone-pad"
+                      value={newOrder.receiverPhone}
+                      onChangeText={(v) => setNewOrder({ ...newOrder, receiverPhone: v })}
+                    />
+                  </View>
+                </View>
+                <View>
+                  <Text style={[styles.label, { color: theme.textSecondary }]}>Receiver Email *</Text>
+                  <TextInput
+                    style={[styles.input, { backgroundColor: theme.bgCard, borderColor: theme.border, color: theme.textPrimary }]}
+                    placeholder="receiver@gmail.com"
+                    placeholderTextColor={theme.textMuted}
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    value={newOrder.receiverEmail}
+                    onChangeText={(v) => setNewOrder({ ...newOrder, receiverEmail: v })}
+                  />
+                </View>
+                <View>
+                  <View style={styles.rowBetween}>
+                    <Text style={[styles.label, { color: theme.textSecondary }]}>
+                      Receiver Complete Delivery Address *
+                    </Text>
+                    <Text style={{ fontSize: 10, fontWeight: "700", color: dropCoords?.lat ? "#10b981" : theme.textMuted }}>
+                      {dropCoords?.lat ? "✓ Map Coordinates Set" : "Optional: pick map suggestion"}
+                    </Text>
+                  </View>
+                  <TextInput
+                    style={[
+                      styles.input,
+                      { backgroundColor: theme.bgCard, borderColor: theme.border, color: theme.textPrimary },
+                    ]}
+                    placeholder="Type street/area and select map suggestion..."
+                    placeholderTextColor={theme.textMuted}
+                    value={newOrder.dropAddress}
+                    onChangeText={(v) => handleAdminAddressChange(v, "drop")}
+                  />
+                  {dropSuggestions.length > 0 && (
+                    <View style={{ borderWidth: 1, borderColor: theme.border, borderRadius: 4, backgroundColor: theme.bgCard, marginTop: 4 }}>
+                      {dropSuggestions.map((s, idx) => (
+                        <TouchableOpacity
+                          key={idx}
+                          style={{ padding: 8, borderBottomWidth: idx === dropSuggestions.length - 1 ? 0 : 1, borderBottomColor: theme.border }}
+                          onPress={() => handleSelectAdminSuggestion(s, "drop")}
+                        >
+                          <Text style={{ fontSize: 11, color: theme.textPrimary }}>{s.formatted}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  )}
+                </View>
               </View>
 
               <View style={[styles.subBox, { backgroundColor: theme.bgApp, borderColor: theme.border, gap: 6 }]}>
@@ -1613,6 +1767,15 @@ export default function AdminOrdersModule({
                       {adminQuote.aiPricing.reasoningSummary}
                     </Text>
                   </View>
+                )}
+
+                {adminQuote?.etaPrediction && (
+                  <AiEtaCard
+                    theme={theme}
+                    eta={adminQuote.etaPrediction}
+                    compact
+                    title="Estimated Delivery ETA"
+                  />
                 )}
 
                 <View style={styles.row2}>

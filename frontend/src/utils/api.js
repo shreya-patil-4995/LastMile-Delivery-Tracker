@@ -109,8 +109,16 @@ const customFetch = async (url, options = {}) => {
   const method = options.method || "GET";
   const response = await window.fetch(url, options);
   
-  if (response.ok && ["POST", "PUT", "DELETE", "PATCH"].includes(method.toUpperCase()) && !url.includes("/auth/login")) {
-    const message = getSuccessMessage(url, method);
+  if (
+    response.ok &&
+    ["POST", "PUT", "DELETE", "PATCH"].includes(method.toUpperCase()) &&
+    !url.includes("/auth/login") &&
+    !url.includes("/chat/") &&
+    !url.includes("/ai-agent/chat")
+  ) {
+    const message = url.includes("/ai-agent/recommendations")
+      ? "Recommendation decision saved"
+      : getSuccessMessage(url, method);
     showToast(message, "success");
   }
   
@@ -193,6 +201,36 @@ export const api = {
     return handleResponse(response);
   },
 
+  getLogisticsInsights: async (refresh = false) => {
+    const q = refresh ? "?refresh=1" : "";
+    const response = await fetch(`${API_BASE_URL}/admin/ai-agent/insights${q}`, {
+      method: "GET",
+      headers: getHeaders(),
+    });
+    return handleResponse(response);
+  },
+
+  askLogisticsAgent: async ({ question, history = [] }) => {
+    const response = await fetch(`${API_BASE_URL}/admin/ai-agent/chat`, {
+      method: "POST",
+      headers: getHeaders(),
+      body: JSON.stringify({ question, history }),
+    });
+    return handleResponse(response);
+  },
+
+  decideLogisticsRecommendation: async (key, { status, note = "" }) => {
+    const response = await fetch(
+      `${API_BASE_URL}/admin/ai-agent/recommendations/${encodeURIComponent(key)}/decision`,
+      {
+        method: "POST",
+        headers: getHeaders(),
+        body: JSON.stringify({ status, note }),
+      }
+    );
+    return handleResponse(response);
+  },
+
   // Orders
   getOrders: async (params = {}) => {
     const queryString = new URLSearchParams(
@@ -209,6 +247,33 @@ export const api = {
     const response = await fetch(`${API_BASE_URL}/orders/${id}`, {
       method: "GET",
       headers: getHeaders(),
+    });
+    return handleResponse(response);
+  },
+
+  getOrderEta: async (id, refresh = false) => {
+    const query = refresh ? "?refresh=true" : "";
+    const response = await fetch(`${API_BASE_URL}/orders/${id}/eta${query}`, {
+      method: "GET",
+      headers: getHeaders(),
+    });
+    return handleResponse(response);
+  },
+
+  getOrderChat: async (id, channel = null) => {
+    const query = channel ? `?channel=${encodeURIComponent(channel)}` : "";
+    const response = await fetch(`${API_BASE_URL}/orders/${id}/chat${query}`, {
+      method: "GET",
+      headers: getHeaders(),
+    });
+    return handleResponse(response);
+  },
+
+  postOrderChatMessage: async (id, { content = "", quickActionKey = null, channel = null } = {}) => {
+    const response = await fetch(`${API_BASE_URL}/orders/${id}/chat/messages`, {
+      method: "POST",
+      headers: getHeaders(),
+      body: JSON.stringify({ content, quickActionKey, channel }),
     });
     return handleResponse(response);
   },
@@ -275,11 +340,11 @@ export const api = {
     return handleResponse(response);
   },
 
-  updateOrderStatus: async (orderId, status, remarks = "") => {
+  updateOrderStatus: async (orderId, status, remarks = "", confirmation = {}) => {
     const response = await fetch(`${API_BASE_URL}/orders/${orderId}/status`, {
       method: "PATCH",
       headers: getHeaders(),
-      body: JSON.stringify({ status, remarks }),
+      body: JSON.stringify({ status, remarks, ...confirmation }),
     });
     return handleResponse(response);
   },
@@ -491,11 +556,11 @@ export const api = {
     return handleResponse(response);
   },
 
-  updateAgentOrderStatus: async (id, status, remarks = "") => {
+  updateAgentOrderStatus: async (id, status, remarks = "", confirmation = {}) => {
     const response = await fetch(`${API_BASE_URL}/agent-dashboard/orders/${id}/status`, {
       method: "PATCH",
       headers: getHeaders(),
-      body: JSON.stringify({ status, remarks }),
+      body: JSON.stringify({ status, remarks, ...confirmation }),
     });
     return handleResponse(response);
   },

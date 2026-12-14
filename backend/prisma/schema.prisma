@@ -49,6 +49,25 @@ enum VehicleType {
   VAN
 }
 
+enum ChatSessionStatus {
+  ACTIVE
+  CLOSED
+}
+
+enum ChatMessageType {
+  TEXT
+  QUICK_ACTION
+  SYSTEM
+}
+
+enum ChatParticipantRole {
+  SENDER
+  RECEIVER
+  AGENT
+  ADMIN
+  SYSTEM
+}
+
 /////////////////////////
 // USERS
 /////////////////////////
@@ -75,6 +94,7 @@ model User {
 
   // Orders
   customerOrders Order[] @relation("CustomerOrders")
+  receivedOrders Order[] @relation("ReceiverOrders")
   assignedOrders Order[] @relation("AgentOrders")
 
   // Notifications
@@ -89,6 +109,12 @@ model User {
   // Intelligent assignment history
   agentAssignmentHistory AssignmentHistory[] @relation("AgentAssignmentHistory")
   adminAssignmentHistory AssignmentHistory[] @relation("AdminAssignmentHistory")
+
+  // Delivery coordination chat
+  chatMessages DeliveryChatMessage[] @relation("ChatMessageSender")
+
+  // Admin AI logistics recommendation decisions
+  recommendationDecisions LogisticsRecommendationDecision[] @relation("RecommendationDecisionBy")
 
   @@index([role])
 }
@@ -160,6 +186,24 @@ model Order {
 
   assignedAgent User? @relation("AgentOrders", fields: [assignedAgentId], references: [id])
 
+  // Separate Sender (pickup party) & Receiver (delivery party) details
+  senderName    String?
+  senderPhone   String?
+  senderEmail   String?
+  senderAddress String?
+
+  receiverName       String?
+  receiverPhone      String?
+  receiverEmail      String?
+  receiverAddress    String?
+  receiverCustomerId Int?
+  receiverCustomer   User?   @relation("ReceiverOrders", fields: [receiverCustomerId], references: [id])
+
+  // Delivery confirmation details
+  deliveredToName          String?
+  deliveryConfirmedAt      DateTime?
+  deliveryConfirmationNote String?
+
   pickupAddressLine String
 
   dropAddressLine String
@@ -214,12 +258,17 @@ model Order {
 
   reschedules Reschedule[]
 
+  chatSession  DeliveryChatSession?
+  chatMessages DeliveryChatMessage[]
+
   createdAt DateTime @default(now())
 
   updatedAt DateTime @updatedAt
 
   @@index([status])
   @@index([customerId])
+  @@index([receiverCustomerId])
+  @@index([receiverEmail])
   @@index([assignedAgentId])
 }
 
@@ -341,4 +390,69 @@ model AssignmentHistory {
 
   @@index([orderId])
   @@index([agentId])
+}
+
+/////////////////////////
+// DELIVERY CHAT ASSISTANT
+/////////////////////////
+model DeliveryChatSession {
+  id           Int               @id @default(autoincrement())
+  orderId      Int               @unique
+  order        Order             @relation(fields: [orderId], references: [id])
+  status       ChatSessionStatus @default(ACTIVE)
+  isArchived   Boolean           @default(false)
+  activatedAt  DateTime          @default(now())
+  closedAt     DateTime?
+  archivedAt   DateTime?
+  closedReason String?
+  messages     DeliveryChatMessage[]
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  @@index([status])
+}
+
+model DeliveryChatMessage {
+  id             Int                 @id @default(autoincrement())
+  sessionId      Int
+  session        DeliveryChatSession @relation(fields: [sessionId], references: [id])
+  orderId        Int
+  order          Order               @relation(fields: [orderId], references: [id])
+  channel        String              @default("SHARED")
+  senderUserId   Int?
+  senderUser     User?               @relation("ChatMessageSender", fields: [senderUserId], references: [id])
+  senderRole     ChatParticipantRole
+  senderName     String
+  senderPhone    String?
+  messageType    ChatMessageType     @default(TEXT)
+  quickActionKey String?
+  content        String
+  createdAt      DateTime            @default(now())
+
+  @@index([sessionId, createdAt])
+  @@index([orderId, createdAt])
+  @@index([orderId, channel, createdAt])
+}
+
+/////////////////////////
+// ADMIN AI LOGISTICS RECOMMENDATIONS
+/////////////////////////
+model LogisticsRecommendationDecision {
+  id                Int       @id @default(autoincrement())
+  recommendationKey String    @unique
+  category          String
+  title             String
+  priority          String    @default("MEDIUM")
+  confidence        Int       @default(75)
+  status            String    @default("PENDING") // PENDING | ACCEPTED | REJECTED
+  note              String?
+  snapshot          Json?
+  decidedById       Int?
+  decidedBy         User?     @relation("RecommendationDecisionBy", fields: [decidedById], references: [id])
+  decidedAt         DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([status])
+  @@index([category])
 }

@@ -58,8 +58,11 @@ export default function AssignAgentModal({
 
   if (!isOpen || !order) return null;
 
+  const isDelivered = order.status === "DELIVERED";
   const hasActiveAssignment =
-    Boolean(order.assignedAgentId) && !["PENDING", "FAILED"].includes(order.status);
+    !isDelivered &&
+    Boolean(order.assignedAgentId) &&
+    !["PENDING", "FAILED"].includes(order.status);
 
   const recommendations = data?.recommendations || [];
   const recommended = data?.recommendedAgent || null;
@@ -116,6 +119,12 @@ export default function AssignAgentModal({
 
         <div className="modal-body" style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
           {errorMessage && <div className="auth-error">{errorMessage}</div>}
+
+          {isDelivered && (
+            <div className="auth-error">
+              Delivered orders cannot be reassigned. To reopen or correct status, use Override Status instead.
+            </div>
+          )}
 
           {hasActiveAssignment && (
             <div
@@ -353,7 +362,7 @@ export default function AssignAgentModal({
             type="button"
             className="btn"
             style={{ backgroundColor: "var(--primary-light)", color: "var(--primary)", fontWeight: "700" }}
-            disabled={loading || submitting || !recommended}
+            disabled={isDelivered || loading || submitting || !recommended}
             onClick={() => submitAssignment("auto")}
           >
             <Sparkles size={14} />{" "}
@@ -366,7 +375,7 @@ export default function AssignAgentModal({
             <button
               type="submit"
               className="btn btn-primary"
-              disabled={loading || submitting || !selectedAgentId}
+              disabled={isDelivered || loading || submitting || !selectedAgentId}
             >
               {hasActiveAssignment ? "Confirm Override" : "Assign Driver"}
             </button>

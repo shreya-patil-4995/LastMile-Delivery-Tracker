@@ -96,9 +96,13 @@ export const isTransientNetworkError = (err) => {
     msg.includes("Software caused connection abort") ||
     msg.includes("Network request failed") ||
     msg.includes("Failed to fetch") ||
+    msg.includes("Request timed out") ||
     msg.includes("AbortError")
   );
 };
+
+export const isAuthOrTransientError = (err) =>
+  Boolean(err?.isAuthError || err?.status === 401 || isTransientNetworkError(err));
 
 /** Polls on an interval only while the app is active, refreshing immediately on resume. */
 export const startForegroundPolling = (callback, intervalMs = 30000) => {
@@ -137,7 +141,7 @@ const getSuccessMessage = (url, method) => {
     if (lowercaseUrl.includes("/status")) {
       return "Order status updated successful";
     }
-    if (lowercaseUrl.includes("/estimate")) {
+    if (lowercaseUrl.includes("/estimate") || lowercaseUrl.includes("/chat/")) {
       return null;
     }
     return "Order placed successful";
@@ -185,16 +189,47 @@ const getSuccessMessage = (url, method) => {
   return "Action successful";
 };
 
+const fetchWithTimeout = async (url, options = {}, timeoutMs = 18000) => {
+  if (options.signal) {
+    return fetch(url, options);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } catch (err) {
+    if (err?.name === "AbortError") {
+      throw new Error("Request timed out");
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
 const customFetch = async (url, options = {}) => {
   const method = (options.method || "GET").toUpperCase();
-  const response = await fetch(url, options);
+  let response;
+  try {
+    response = await fetchWithTimeout(url, options);
+  } catch (err) {
+    if (method === "GET" && isTransientNetworkError(err)) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      response = await fetchWithTimeout(url, options);
+    } else {
+      throw err;
+    }
+  }
 
   if (
     response.ok &&
     ["POST", "PUT", "DELETE", "PATCH"].includes(method) &&
-    !url.includes("/auth/login")
+    !url.includes("/auth/login") &&
+    !url.includes("/ai-agent/chat")
   ) {
-    const message = getSuccessMessage(url, method);
+    const message = url.includes("/ai-agent/recommendations")
+      ? "Recommendation decision saved"
+      : getSuccessMessage(url, method);
     if (message) {
       showToast(message, "success");
     }
@@ -220,8 +255,14 @@ const handleResponse = async (response) => {
       if (unauthorizedListener) {
         unauthorizedListener();
       }
+      const authErr = new Error(data.message || "Session expired. Please log in again.");
+      authErr.isAuthError = true;
+      authErr.status = 401;
+      throw authErr;
     }
-    throw new Error(data.message || `API error: ${response.status}`);
+    const err = new Error(data.message || `API error: ${response.status}`);
+    err.status = response.status;
+    throw err;
   }
   return data;
 };
@@ -290,6 +331,33 @@ export const api = {
     return handleResponse(response);
   },
 
+  getOrderEta: async (id, refresh = false) => {
+    const query = refresh ? "?refresh=true" : "";
+    const response = await customFetch(`${getApiBaseUrl()}/orders/${id}/eta${query}`, {
+      method: "GET",
+      headers: await getHeaders(),
+    });
+    return handleResponse(response);
+  },
+
+  getOrderChat: async (id, channel = null) => {
+    const query = channel ? `?channel=${encodeURIComponent(channel)}` : "";
+    const response = await customFetch(`${getApiBaseUrl()}/orders/${id}/chat${query}`, {
+      method: "GET",
+      headers: await getHeaders(),
+    });
+    return handleResponse(response);
+  },
+
+  postOrderChatMessage: async (id, { content = "", quickActionKey = null, channel = null } = {}) => {
+    const response = await customFetch(`${getApiBaseUrl()}/orders/${id}/chat/messages`, {
+      method: "POST",
+      headers: await getHeaders(),
+      body: JSON.stringify({ content, quickActionKey, channel }),
+    });
+    return handleResponse(response);
+  },
+
   createOrder: async (orderData) => {
     const response = await customFetch(`${getApiBaseUrl()}/orders`, {
       method: "POST",
@@ -331,6 +399,36 @@ export const api = {
     return handleResponse(response);
   },
 
+  getLogisticsInsights: async (refresh = false) => {
+    const q = refresh ? "?refresh=1" : "";
+    const response = await customFetch(`${getApiBaseUrl()}/admin/ai-agent/insights${q}`, {
+      method: "GET",
+      headers: await getHeaders(),
+    });
+    return handleResponse(response);
+  },
+
+  askLogisticsAgent: async ({ question, history = [] }) => {
+    const response = await customFetch(`${getApiBaseUrl()}/admin/ai-agent/chat`, {
+      method: "POST",
+      headers: await getHeaders(),
+      body: JSON.stringify({ question, history }),
+    });
+    return handleResponse(response);
+  },
+
+  decideLogisticsRecommendation: async (key, { status, note = "" }) => {
+    const response = await customFetch(
+      `${getApiBaseUrl()}/admin/ai-agent/recommendations/${encodeURIComponent(key)}/decision`,
+      {
+        method: "POST",
+        headers: await getHeaders(),
+        body: JSON.stringify({ status, note }),
+      }
+    );
+    return handleResponse(response);
+  },
+
   getAgentRecommendations: async (orderId) => {
     const response = await customFetch(`${getApiBaseUrl()}/orders/${orderId}/agent-recommendations`, {
       method: "GET",
@@ -363,11 +461,11 @@ export const api = {
     return handleResponse(response);
   },
 
-  updateOrderStatus: async (orderId, status, remarks = "") => {
+  updateOrderStatus: async (orderId, status, remarks = "", confirmation = {}) => {
     const response = await customFetch(`${getApiBaseUrl()}/orders/${orderId}/status`, {
       method: "PATCH",
       headers: await getHeaders(),
-      body: JSON.stringify({ status, remarks }),
+      body: JSON.stringify({ status, remarks, ...confirmation }),
     });
     return handleResponse(response);
   },
@@ -579,11 +677,11 @@ export const api = {
     return handleResponse(response);
   },
 
-  updateAgentOrderStatus: async (id, status, remarks = "") => {
+  updateAgentOrderStatus: async (id, status, remarks = "", confirmation = {}) => {
     const response = await customFetch(`${getApiBaseUrl()}/agent-dashboard/orders/${id}/status`, {
       method: "PATCH",
       headers: await getHeaders(),
-      body: JSON.stringify({ status, remarks }),
+      body: JSON.stringify({ status, remarks, ...confirmation }),
     });
     return handleResponse(response);
   },

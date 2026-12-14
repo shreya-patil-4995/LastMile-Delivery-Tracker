@@ -3,6 +3,7 @@ import { Sparkles, Sliders, RotateCcw, Play, Camera } from "lucide-react";
 import { api } from "../utils/api";
 import { OBJECT_TYPE_OPTIONS } from "../utils/objectTypes";
 import LiveCameraDimensionScanner from "../components/LiveCameraDimensionScanner";
+import AiEtaCard from "../components/AiEtaCard";
 
 export default function RatesModule() {
   const [loading, setLoading] = useState(false);
@@ -533,6 +534,10 @@ export default function RatesModule() {
                 <div style={{ fontSize: "0.75rem", color: "var(--text-primary)", fontStyle: "italic", borderTop: "1px solid var(--border)", paddingTop: "8px" }}>
                   "{simResult.reasoningSummary}"
                 </div>
+
+                {simResult.etaPrediction && (
+                  <AiEtaCard eta={simResult.etaPrediction} title="Simulated AI Delivery ETA" />
+                )}
               </div>
             )}
 

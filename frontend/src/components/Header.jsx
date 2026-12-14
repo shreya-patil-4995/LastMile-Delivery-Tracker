@@ -53,6 +53,8 @@ export default function Header({
     switch (activeModule) {
       case "dashboard":
         return "Dashboard";
+      case "ai-agent":
+        return "AI Logistics Agent";
       case "orders":
         return "Orders";
       case "customers":

@@ -78,7 +78,9 @@ export default function AssignAgentModal({
 
   if (!order) return null;
 
+  const isDelivered = order.status === "DELIVERED";
   const hasActiveAssignment =
+    !isDelivered &&
     Boolean(order.assignedAgentId) &&
     !["PENDING", "FAILED"].includes(order.status);
 
@@ -152,6 +154,14 @@ export default function AssignAgentModal({
             {!!errorMessage && (
               <View style={styles.errorBox}>
                 <Text style={styles.errorText}>{errorMessage}</Text>
+              </View>
+            )}
+
+            {isDelivered && (
+              <View style={styles.errorBox}>
+                <Text style={styles.errorText}>
+                  Delivered orders cannot be reassigned. Use Override Status if the shipment status needs correction.
+                </Text>
               </View>
             )}
 
@@ -450,13 +460,13 @@ export default function AssignAgentModal({
             ]}
           >
             <TouchableOpacity
-              disabled={loading || submitting || !recommended}
+              disabled={isDelivered || loading || submitting || !recommended}
               style={[
                 styles.secondaryBtn,
                 {
                   backgroundColor: theme.primaryLight,
                   borderColor: theme.border,
-                  opacity: loading || submitting || !recommended ? 0.5 : 1,
+                  opacity: isDelivered || loading || submitting || !recommended ? 0.5 : 1,
                 },
               ]}
               onPress={() => submitAssignment("auto")}
@@ -491,12 +501,12 @@ export default function AssignAgentModal({
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity
-                disabled={loading || submitting || !selectedAgentId}
+                disabled={isDelivered || loading || submitting || !selectedAgentId}
                 style={[
                   styles.primaryBtn,
                   {
                     backgroundColor: theme.primary,
-                    opacity: loading || submitting || !selectedAgentId ? 0.5 : 1,
+                    opacity: isDelivered || loading || submitting || !selectedAgentId ? 0.5 : 1,
                   },
                 ]}
                 onPress={() => submitAssignment(Number(selectedAgentId))}

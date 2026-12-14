@@ -50,6 +50,9 @@ export default function ProfileTab({
         ...prev,
         firstName: user.firstName || "",
         lastName: user.lastName || "",
+        phone: user.phone || prev.phone || "",
+        companyName: user.customerProfile?.companyName || prev.companyName || "",
+        gstNumber: user.customerProfile?.gstNumber || prev.gstNumber || "",
       }));
     }
   }, [profile, user]);

@@ -5,6 +5,8 @@ import { api } from "../utils/api";
 import { createTileLayer } from "../utils/mapTiles";
 import { fetchMapAddressSuggestions } from "../utils/addressAndVision";
 import LiveCameraDimensionScanner from "../components/LiveCameraDimensionScanner";
+import AiEtaCard from "../components/AiEtaCard";
+import FloatingDeliveryChat from "../components/FloatingDeliveryChat";
 import { OBJECT_TYPE_OPTIONS } from "../utils/objectTypes";
 import {
   TrendingUp,
@@ -46,7 +48,7 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
   // Database cache states
   const [orders, setOrders] = useState([]);
   const [notifications, setNotifications] = useState([]);
-  const [profile, setProfile] = useState(null);
+  const [profile, setProfile] = useState(user || null);
 
   // Selected Order for tracking or detailed view
   const [selectedOrderId, setSelectedOrderId] = useState(null);
@@ -57,7 +59,13 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
 
   // Forms state
   const [bookingForm, setBookingForm] = useState({
+    senderName: `${user?.firstName || ""} ${user?.lastName || ""}`.trim(),
+    senderPhone: user?.phone || "",
+    senderEmail: user?.email || "",
     pickupAddress: "",
+    receiverName: "",
+    receiverPhone: "",
+    receiverEmail: "",
     dropAddress: "",
     actualWeight: "1.0",
     lengthCm: "10",
@@ -186,17 +194,16 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
   const loadCustomerData = async () => {
     try {
       setLoading(true);
-      // Fetch customer orders (scoped by customerId parameter)
-      const ordersRes = await api.getOrders({ customerId: user?.id, limit: 100 });
+      // Run orders + profile fetch concurrently instead of sequentially, and embed tracking history in 1 request
+      const [ordersRes] = await Promise.all([
+        api.getOrders({ customerId: user?.id, limit: 100, includeTracking: 1 }),
+        fetchCustomerProfile(),
+      ]);
 
-      if (ordersRes.success) {
+      if (ordersRes?.success) {
         setOrders(ordersRes.data.orders);
-      }
 
-      await fetchCustomerProfile();
-
-      // Extract unread notifications from tracking histories
-      if (ordersRes.success) {
+        // Extract unread notifications from tracking histories
         const logs = [];
         ordersRes.data.orders.slice(0, 15).forEach(o => {
           if (o.trackingHistory && o.trackingHistory.length > 0) {
@@ -222,6 +229,7 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
   };
 
   const fetchCustomerProfile = async () => {
+    if (!user?.id) return null;
     try {
       const res = await api.getCustomerById(user.id);
       if (res?.success && res.data) {
@@ -234,6 +242,12 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
           companyName: item.customerProfile?.companyName || "",
           gstNumber: item.customerProfile?.gstNumber || "",
         });
+        setBookingForm((prev) => ({
+          ...prev,
+          senderName: prev.senderName || `${item.firstName || ""} ${item.lastName || ""}`.trim(),
+          senderPhone: prev.senderPhone || item.phone || "",
+          senderEmail: prev.senderEmail || item.email || "",
+        }));
         return item;
       }
     } catch (e) {
@@ -434,8 +448,24 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
 
   const handleBookShipmentSubmit = async (e) => {
     e.preventDefault();
+    const senderName = bookingForm.senderName.trim();
+    const senderPhone = bookingForm.senderPhone.trim();
+    const senderEmail = bookingForm.senderEmail.trim();
+    const receiverName = bookingForm.receiverName.trim();
+    const receiverPhone = bookingForm.receiverPhone.trim();
+    const receiverEmail = bookingForm.receiverEmail.trim();
+    const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+    if (senderName.length < 2 || senderPhone.replace(/\D/g, "").length < 7 || !emailRe.test(senderEmail)) {
+      alert("Please fill in valid Sender Name, Contact Number (7+ digits), and Email.");
+      return;
+    }
+    if (receiverName.length < 2 || receiverPhone.replace(/\D/g, "").length < 7 || !emailRe.test(receiverEmail)) {
+      alert("Please fill in valid Receiver Name, Contact Number (7+ digits), and Email.");
+      return;
+    }
     if (!bookingForm.pickupAddress.trim() || !bookingForm.dropAddress.trim()) {
-      alert("Please fill in both pickup and drop addresses.");
+      alert("Please fill in both Sender Pickup Address and Receiver Delivery Address.");
       return;
     }
     if (pricingEstimate?.error) {
@@ -483,8 +513,16 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
       setLoading(true);
       const res = await api.createOrder({
         customerId: user.id,
-        pickupAddress: bookingForm.pickupAddress,
-        dropAddress: bookingForm.dropAddress,
+        senderName,
+        senderPhone,
+        senderEmail,
+        senderAddress: bookingForm.pickupAddress.trim(),
+        receiverName,
+        receiverPhone,
+        receiverEmail,
+        receiverAddress: bookingForm.dropAddress.trim(),
+        pickupAddress: bookingForm.pickupAddress.trim(),
+        dropAddress: bookingForm.dropAddress.trim(),
         pickupLat: pickupCoords?.lat,
         pickupLng: pickupCoords?.lng,
         dropLat: dropCoords?.lat,
@@ -501,7 +539,13 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
 
       if (res.success) {
         setBookingForm({
+          senderName: `${profile?.firstName || user?.firstName || ""} ${profile?.lastName || user?.lastName || ""}`.trim(),
+          senderPhone: profile?.phone || user?.phone || "",
+          senderEmail: profile?.email || user?.email || "",
           pickupAddress: "",
+          receiverName: "",
+          receiverPhone: "",
+          receiverEmail: "",
           dropAddress: "",
           actualWeight: "1.0",
           lengthCm: "10",
@@ -585,8 +629,18 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
     }
   };
 
-  // Metrics filtering computed properties
-  const customerOrders = orders.filter(o => Number(o.customerId) === Number(user.id));
+  // Metrics filtering computed properties (includes booked/sender & incoming receiver shipments)
+  const customerOrders = orders.filter((o) => {
+    const uid = Number(user?.id);
+    const uEmail = String(user?.email || "").trim().toLowerCase();
+    return (
+      Number(o.customerId) === uid ||
+      Number(o.receiverCustomerId) === uid ||
+      (uEmail &&
+        (o.senderEmail?.trim().toLowerCase() === uEmail ||
+          o.receiverEmail?.trim().toLowerCase() === uEmail))
+    );
+  });
   const activeOrders = customerOrders.filter(o => !["DELIVERED", "FAILED", "CANCELLED"].includes(o.status));
   const deliveredOrders = customerOrders.filter(o => o.status === "DELIVERED");
   const pendingOrders = customerOrders.filter(o => ["PENDING", "ASSIGNED"].includes(o.status));
@@ -870,128 +924,233 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
 
                 <form onSubmit={handleBookShipmentSubmit} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
                   
-                  <div className="form-group" style={{ position: "relative" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
-                      <label className="form-label" style={{ marginBottom: 0 }}>Pickup Full Address *</label>
-                      <span style={{ fontSize: "0.68rem", fontWeight: "700", color: pickupCoords?.lat ? "var(--status-delivered)" : "var(--status-pending)" }}>
-                        {pickupCoords?.lat ? "✓ Verified on Map" : "Select from map suggestions"}
+                  {/* SENDER (PICKUP) DETAILS */}
+                  <div style={{ padding: "14px", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", backgroundColor: "var(--bg-app)", display: "flex", flexDirection: "column", gap: "10px" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                      <span style={{ fontSize: "0.78rem", fontWeight: "800", color: "var(--primary)", textTransform: "uppercase" }}>
+                        Sender Details (Pickup Party)
                       </span>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        style={{ padding: "3px 8px", fontSize: "0.68rem" }}
+                        onClick={() =>
+                          setBookingForm((prev) => ({
+                            ...prev,
+                            senderName: `${profile?.firstName || user?.firstName || ""} ${profile?.lastName || user?.lastName || ""}`.trim(),
+                            senderPhone: profile?.phone || user?.phone || "",
+                            senderEmail: profile?.email || user?.email || "",
+                          }))
+                        }
+                      >
+                        Use My Profile
+                      </button>
                     </div>
-                    <input
-                      type="text"
-                      className="form-input"
-                      required
-                      placeholder="Type street/area and select a verified map address..."
-                      value={bookingForm.pickupAddress}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setBookingForm({ ...bookingForm, pickupAddress: val });
-                        setPickupCoords(null);
-                        fetchSuggestions(val, "pickup");
-                        setShowPickupSuggestions(true);
-                      }}
-                      onFocus={() => setShowPickupSuggestions(true)}
-                      onBlur={() => setTimeout(() => setShowPickupSuggestions(false), 200)}
-                      style={{ borderRadius: "var(--radius-sm)", fontSize: "0.8rem" }}
-                    />
-                    {showPickupSuggestions && pickupSuggestions.length > 0 && (
-                      <div style={{
-                        position: "absolute",
-                        top: "100%",
-                        left: 0,
-                        right: 0,
-                        backgroundColor: "var(--bg-card)",
-                        border: "1px solid var(--border)",
-                        borderRadius: "var(--radius-sm)",
-                        zIndex: 1000,
-                        maxHeight: "200px",
-                        overflowY: "auto",
-                        boxShadow: "0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06)",
-                        marginTop: "4px"
-                      }}>
-                        {pickupSuggestions.map((s, idx) => (
-                          <div
-                            key={idx}
-                            onClick={() => handleSelectSuggestion(s, "pickup")}
-                            style={{
-                              padding: "10px 12px",
-                              cursor: "pointer",
-                              fontSize: "0.75rem",
-                              color: "var(--text-primary)",
-                              borderBottom: idx === pickupSuggestions.length - 1 ? "none" : "1px solid var(--border)",
-                              backgroundColor: "transparent",
-                              transition: "background-color 0.2s"
-                            }}
-                            onMouseEnter={(e) => e.target.style.backgroundColor = "var(--border)"}
-                            onMouseLeave={(e) => e.target.style.backgroundColor = "transparent"}
-                          >
-                            {s.formatted}
-                          </div>
-                        ))}
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label className="form-label">Sender Full Name *</label>
+                        <input
+                          type="text"
+                          className="form-input"
+                          required
+                          placeholder="e.g. Aarav Patel"
+                          value={bookingForm.senderName}
+                          onChange={(e) => setBookingForm({ ...bookingForm, senderName: e.target.value })}
+                          style={{ borderRadius: "var(--radius-sm)", fontSize: "0.8rem" }}
+                        />
                       </div>
-                    )}
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label className="form-label">Sender Contact Number *</label>
+                        <input
+                          type="tel"
+                          className="form-input"
+                          required
+                          placeholder="e.g. 9876543210"
+                          value={bookingForm.senderPhone}
+                          onChange={(e) => setBookingForm({ ...bookingForm, senderPhone: e.target.value })}
+                          style={{ borderRadius: "var(--radius-sm)", fontSize: "0.8rem" }}
+                        />
+                      </div>
+                    </div>
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label className="form-label">Sender Email *</label>
+                      <input
+                        type="email"
+                        className="form-input"
+                        required
+                        placeholder="sender@gmail.com"
+                        value={bookingForm.senderEmail}
+                        onChange={(e) => setBookingForm({ ...bookingForm, senderEmail: e.target.value })}
+                        style={{ borderRadius: "var(--radius-sm)", fontSize: "0.8rem" }}
+                      />
+                    </div>
+                    <div className="form-group" style={{ position: "relative", marginBottom: 0 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
+                        <label className="form-label" style={{ marginBottom: 0 }}>Sender Complete Pickup Address *</label>
+                        <span style={{ fontSize: "0.68rem", fontWeight: "700", color: pickupCoords?.lat ? "var(--status-delivered)" : "var(--status-pending)" }}>
+                          {pickupCoords?.lat ? "✓ Verified on Map" : "Select from map suggestions"}
+                        </span>
+                      </div>
+                      <input
+                        type="text"
+                        className="form-input"
+                        required
+                        placeholder="Type street/area and select a verified map address..."
+                        value={bookingForm.pickupAddress}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setBookingForm({ ...bookingForm, pickupAddress: val });
+                          setPickupCoords(null);
+                          fetchSuggestions(val, "pickup");
+                          setShowPickupSuggestions(true);
+                        }}
+                        onFocus={() => setShowPickupSuggestions(true)}
+                        onBlur={() => setTimeout(() => setShowPickupSuggestions(false), 200)}
+                        style={{ borderRadius: "var(--radius-sm)", fontSize: "0.8rem" }}
+                      />
+                      {showPickupSuggestions && pickupSuggestions.length > 0 && (
+                        <div style={{
+                          position: "absolute",
+                          top: "100%",
+                          left: 0,
+                          right: 0,
+                          backgroundColor: "var(--bg-card)",
+                          border: "1px solid var(--border)",
+                          borderRadius: "var(--radius-sm)",
+                          zIndex: 1000,
+                          maxHeight: "200px",
+                          overflowY: "auto",
+                          boxShadow: "0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06)",
+                          marginTop: "4px"
+                        }}>
+                          {pickupSuggestions.map((s, idx) => (
+                            <div
+                              key={idx}
+                              onClick={() => handleSelectSuggestion(s, "pickup")}
+                              style={{
+                                padding: "10px 12px",
+                                cursor: "pointer",
+                                fontSize: "0.75rem",
+                                color: "var(--text-primary)",
+                                borderBottom: idx === pickupSuggestions.length - 1 ? "none" : "1px solid var(--border)",
+                                backgroundColor: "transparent",
+                                transition: "background-color 0.2s"
+                              }}
+                              onMouseEnter={(e) => e.target.style.backgroundColor = "var(--border)"}
+                              onMouseLeave={(e) => e.target.style.backgroundColor = "transparent"}
+                            >
+                              {s.formatted}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
 
-                  <div className="form-group" style={{ position: "relative" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
-                      <label className="form-label" style={{ marginBottom: 0 }}>Drop Full Address *</label>
-                      <span style={{ fontSize: "0.68rem", fontWeight: "700", color: dropCoords?.lat ? "var(--status-delivered)" : "var(--status-pending)" }}>
-                        {dropCoords?.lat ? "✓ Verified on Map" : "Select from map suggestions"}
-                      </span>
-                    </div>
-                    <input
-                      type="text"
-                      className="form-input"
-                      required
-                      placeholder="Type street/area and select a verified map address..."
-                      value={bookingForm.dropAddress}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setBookingForm({ ...bookingForm, dropAddress: val });
-                        setDropCoords(null);
-                        fetchSuggestions(val, "drop");
-                        setShowDropSuggestions(true);
-                      }}
-                      onFocus={() => setShowDropSuggestions(true)}
-                      onBlur={() => setTimeout(() => setShowDropSuggestions(false), 200)}
-                      style={{ borderRadius: "var(--radius-sm)", fontSize: "0.8rem" }}
-                    />
-                    {showDropSuggestions && dropSuggestions.length > 0 && (
-                      <div style={{
-                        position: "absolute",
-                        top: "100%",
-                        left: 0,
-                        right: 0,
-                        backgroundColor: "var(--bg-card)",
-                        border: "1px solid var(--border)",
-                        borderRadius: "var(--radius-sm)",
-                        zIndex: 1000,
-                        maxHeight: "200px",
-                        overflowY: "auto",
-                        boxShadow: "0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06)",
-                        marginTop: "4px"
-                      }}>
-                        {dropSuggestions.map((s, idx) => (
-                          <div
-                            key={idx}
-                            onClick={() => handleSelectSuggestion(s, "drop")}
-                            style={{
-                              padding: "10px 12px",
-                              cursor: "pointer",
-                              fontSize: "0.75rem",
-                              color: "var(--text-primary)",
-                              borderBottom: idx === dropSuggestions.length - 1 ? "none" : "1px solid var(--border)",
-                              backgroundColor: "transparent",
-                              transition: "background-color 0.2s"
-                            }}
-                            onMouseEnter={(e) => e.target.style.backgroundColor = "var(--border)"}
-                            onMouseLeave={(e) => e.target.style.backgroundColor = "transparent"}
-                          >
-                            {s.formatted}
-                          </div>
-                        ))}
+                  {/* RECEIVER (DELIVERY) DETAILS */}
+                  <div style={{ padding: "14px", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", backgroundColor: "var(--bg-app)", display: "flex", flexDirection: "column", gap: "10px" }}>
+                    <span style={{ fontSize: "0.78rem", fontWeight: "800", color: "var(--primary)", textTransform: "uppercase" }}>
+                      Receiver Details (Delivery Party)
+                    </span>
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label className="form-label">Receiver Full Name *</label>
+                        <input
+                          type="text"
+                          className="form-input"
+                          required
+                          placeholder="e.g. Priya Sharma"
+                          value={bookingForm.receiverName}
+                          onChange={(e) => setBookingForm({ ...bookingForm, receiverName: e.target.value })}
+                          style={{ borderRadius: "var(--radius-sm)", fontSize: "0.8rem" }}
+                        />
                       </div>
-                    )}
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label className="form-label">Receiver Contact Number *</label>
+                        <input
+                          type="tel"
+                          className="form-input"
+                          required
+                          placeholder="e.g. 9811002202"
+                          value={bookingForm.receiverPhone}
+                          onChange={(e) => setBookingForm({ ...bookingForm, receiverPhone: e.target.value })}
+                          style={{ borderRadius: "var(--radius-sm)", fontSize: "0.8rem" }}
+                        />
+                      </div>
+                    </div>
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label className="form-label">Receiver Email (Notifications & Tracking) *</label>
+                      <input
+                        type="email"
+                        className="form-input"
+                        required
+                        placeholder="receiver@gmail.com"
+                        value={bookingForm.receiverEmail}
+                        onChange={(e) => setBookingForm({ ...bookingForm, receiverEmail: e.target.value })}
+                        style={{ borderRadius: "var(--radius-sm)", fontSize: "0.8rem" }}
+                      />
+                    </div>
+                    <div className="form-group" style={{ position: "relative", marginBottom: 0 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
+                        <label className="form-label" style={{ marginBottom: 0 }}>Receiver Complete Delivery Address *</label>
+                        <span style={{ fontSize: "0.68rem", fontWeight: "700", color: dropCoords?.lat ? "var(--status-delivered)" : "var(--status-pending)" }}>
+                          {dropCoords?.lat ? "✓ Verified on Map" : "Select from map suggestions"}
+                        </span>
+                      </div>
+                      <input
+                        type="text"
+                        className="form-input"
+                        required
+                        placeholder="Type street/area and select a verified map address..."
+                        value={bookingForm.dropAddress}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setBookingForm({ ...bookingForm, dropAddress: val });
+                          setDropCoords(null);
+                          fetchSuggestions(val, "drop");
+                          setShowDropSuggestions(true);
+                        }}
+                        onFocus={() => setShowDropSuggestions(true)}
+                        onBlur={() => setTimeout(() => setShowDropSuggestions(false), 200)}
+                        style={{ borderRadius: "var(--radius-sm)", fontSize: "0.8rem" }}
+                      />
+                      {showDropSuggestions && dropSuggestions.length > 0 && (
+                        <div style={{
+                          position: "absolute",
+                          top: "100%",
+                          left: 0,
+                          right: 0,
+                          backgroundColor: "var(--bg-card)",
+                          border: "1px solid var(--border)",
+                          borderRadius: "var(--radius-sm)",
+                          zIndex: 1000,
+                          maxHeight: "200px",
+                          overflowY: "auto",
+                          boxShadow: "0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06)",
+                          marginTop: "4px"
+                        }}>
+                          {dropSuggestions.map((s, idx) => (
+                            <div
+                              key={idx}
+                              onClick={() => handleSelectSuggestion(s, "drop")}
+                              style={{
+                                padding: "10px 12px",
+                                cursor: "pointer",
+                                fontSize: "0.75rem",
+                                color: "var(--text-primary)",
+                                borderBottom: idx === dropSuggestions.length - 1 ? "none" : "1px solid var(--border)",
+                                backgroundColor: "transparent",
+                                transition: "background-color 0.2s"
+                              }}
+                              onMouseEnter={(e) => e.target.style.backgroundColor = "var(--border)"}
+                              onMouseLeave={(e) => e.target.style.backgroundColor = "transparent"}
+                            >
+                              {s.formatted}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
 
                   {/* Optional Real-Time Live Camera Dimension Detection */}
@@ -1203,6 +1362,9 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
                             <span style={{ fontWeight: "800" }}>Total Cost Estimate:</span>
                             <strong style={{ color: "var(--primary)" }}>₹{pricingEstimate.totalAmount}</strong>
                           </div>
+                          {pricingEstimate.etaPrediction && (
+                            <AiEtaCard eta={pricingEstimate.etaPrediction} compact title="Predicted Delivery ETA" />
+                          )}
                         </div>
                       )}
                     </div>
@@ -1437,6 +1599,8 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
                         </div>
                       </div>
 
+                      <AiEtaCard orderId={order.id} status={order.status} title="Live AI Delivery ETA" />
+
                       {/* Detail info panels row */}
                       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "24px" }}>
                         {/* Shipment Info Panel */}
@@ -1449,13 +1613,29 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
                                 <td style={{ fontWeight: "800", border: "none", color: "var(--primary)", fontSize: "0.8rem" }}>#{order.orderNumber}</td>
                               </tr>
                               <tr>
-                                <td style={{ fontWeight: "700", border: "none", color: "var(--text-muted)", fontSize: "0.75rem" }}>Pickup Address</td>
-                                <td style={{ border: "none", fontSize: "0.75rem" }}>{order.pickupAddressLine} ({order.pickupPincode})</td>
+                                <td style={{ fontWeight: "700", border: "none", color: "var(--text-muted)", fontSize: "0.75rem" }}>Sender (Pickup)</td>
+                                <td style={{ border: "none", fontSize: "0.75rem" }}>
+                                  <strong>{order.senderName || `${order.customer?.firstName || ""} ${order.customer?.lastName || ""}`.trim()}</strong> • {order.senderPhone || order.customer?.phone || "N/A"} • {order.senderEmail || order.customer?.email || "N/A"}
+                                  <div style={{ color: "var(--text-muted)", marginTop: "2px" }}>{order.senderAddress || order.pickupAddressLine} ({order.pickupPincode})</div>
+                                </td>
                               </tr>
                               <tr>
-                                <td style={{ fontWeight: "700", border: "none", color: "var(--text-muted)", fontSize: "0.75rem" }}>Delivery Address</td>
-                                <td style={{ border: "none", fontSize: "0.75rem" }}>{order.dropAddressLine} ({order.dropPincode})</td>
+                                <td style={{ fontWeight: "700", border: "none", color: "var(--text-muted)", fontSize: "0.75rem" }}>Receiver (Delivery)</td>
+                                <td style={{ border: "none", fontSize: "0.75rem" }}>
+                                  <strong>{order.receiverName || "Recipient"}</strong> • {order.receiverPhone || "N/A"} • {order.receiverEmail || "N/A"}
+                                  <div style={{ color: "var(--text-muted)", marginTop: "2px" }}>{order.receiverAddress || order.dropAddressLine} ({order.dropPincode})</div>
+                                </td>
                               </tr>
+                              {order.status === "DELIVERED" && order.deliveredToName && (
+                                <tr>
+                                  <td style={{ fontWeight: "700", border: "none", color: "var(--status-delivered)", fontSize: "0.75rem" }}>Delivery Confirmed</td>
+                                  <td style={{ border: "none", fontSize: "0.75rem", color: "var(--status-delivered)", fontWeight: "700" }}>
+                                    Handed to {order.deliveredToName}
+                                    {order.deliveryConfirmedAt ? ` • ${new Date(order.deliveryConfirmedAt).toLocaleString()}` : ""}
+                                    {order.deliveryConfirmationNote ? ` (${order.deliveryConfirmationNote})` : ""}
+                                  </td>
+                                </tr>
+                              )}
                               <tr>
                                 <td style={{ fontWeight: "700", border: "none", color: "var(--text-muted)", fontSize: "0.75rem" }}>Volumetric Weight</td>
                                 <td style={{ border: "none", fontSize: "0.75rem" }}>{Number(order.volumetricWeight).toFixed(2)} kg</td>
@@ -1747,13 +1927,18 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
 
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "20px" }}>
                       <div>
-                        <h4 style={{ fontWeight: "800", fontSize: "0.85rem", marginBottom: "8px" }}>Logistics Addresses</h4>
+                        <h4 style={{ fontWeight: "800", fontSize: "0.85rem", marginBottom: "8px" }}>Sender & Receiver Parties</h4>
                         <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", display: "flex", flexDirection: "column", gap: "6px" }}>
-                          <span><strong>Pickup Pincode:</strong> {order.pickupPincode}</span>
-                          <span><strong>Pickup Street:</strong> {order.pickupAddressLine}</span>
-                          <span style={{ margin: "4px 0" }}>➔</span>
-                          <span><strong>Destination Pincode:</strong> {order.dropPincode}</span>
-                          <span><strong>Destination Street:</strong> {order.dropAddressLine}</span>
+                          <span><strong>Sender:</strong> {order.senderName || `${order.customer?.firstName || ""} ${order.customer?.lastName || ""}`.trim()} ({order.senderPhone || order.customer?.phone || "N/A"} • {order.senderEmail || order.customer?.email || "N/A"})</span>
+                          <span><strong>Pickup:</strong> {order.senderAddress || order.pickupAddressLine} ({order.pickupPincode})</span>
+                          <span style={{ margin: "2px 0" }}>➔</span>
+                          <span><strong>Receiver:</strong> {order.receiverName || "Recipient"} ({order.receiverPhone || "N/A"} • {order.receiverEmail || "N/A"})</span>
+                          <span><strong>Destination:</strong> {order.receiverAddress || order.dropAddressLine} ({order.dropPincode})</span>
+                          {order.status === "DELIVERED" && order.deliveredToName && (
+                            <span style={{ color: "var(--status-delivered)", fontWeight: "700", marginTop: "4px" }}>
+                              Confirmed Delivered To: {order.deliveredToName}{order.deliveryConfirmedAt ? ` (${new Date(order.deliveryConfirmedAt).toLocaleString()})` : ""}
+                            </span>
+                          )}
                         </div>
                       </div>
 
@@ -1768,6 +1953,8 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
                       </div>
                     </div>
                   </div>
+
+                  <AiEtaCard orderId={order.id} status={order.status} title="Live AI Delivery ETA" />
                 </div>
               );
             })()
@@ -2046,6 +2233,13 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
 
         </main>
       </div>
+
+      <FloatingDeliveryChat
+        orders={customerOrders}
+        selectedOrderId={selectedOrderId}
+        viewerRole="CUSTOMER"
+        user={user}
+      />
     </div>
   );
 }

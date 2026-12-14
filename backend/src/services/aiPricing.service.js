@@ -268,7 +268,7 @@ const getISTTimeContext = () => {
     };
 };
 
-const getRouteMetrics = async ({
+export const getRouteMetrics = async ({
     pickupLat,
     pickupLng,
     dropLat,
@@ -349,7 +349,7 @@ const getRouteMetrics = async ({
     };
 };
 
-const classifyPackage = ({
+export const classifyPackage = ({
     lengthCm,
     widthCm,
     heightCm,
@@ -382,7 +382,7 @@ const classifyPackage = ({
     };
 };
 
-const getFleetDemandSnapshot = async () => {
+export const getFleetDemandSnapshot = async () => {
     try {
         const [activePickupOrders, availablePickupAgents] = await Promise.all([
             prisma.order.count({

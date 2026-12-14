@@ -49,13 +49,19 @@ export default function MyOrdersTab({
                 <td style="padding: 8px 0;"><strong>${order.status}</strong></td>
               </tr>
               <tr>
-                <td style="padding: 8px 0; color: #71717a;"><strong>Pickup Address</strong></td>
-                <td style="padding: 8px 0;">${order.pickupAddressLine} (${order.pickupPincode})</td>
+                <td style="padding: 8px 0; color: #71717a;"><strong>Sender (Pickup)</strong></td>
+                <td style="padding: 8px 0;">${order.senderName || "N/A"} • ${order.senderPhone || "N/A"} • ${order.senderEmail || "N/A"}<br>${order.senderAddress || order.pickupAddressLine} (${order.pickupPincode})</td>
               </tr>
               <tr>
-                <td style="padding: 8px 0; color: #71717a;"><strong>Destination Address</strong></td>
-                <td style="padding: 8px 0;">${order.dropAddressLine} (${order.dropPincode})</td>
+                <td style="padding: 8px 0; color: #71717a;"><strong>Receiver (Delivery)</strong></td>
+                <td style="padding: 8px 0;">${order.receiverName || "N/A"} • ${order.receiverPhone || "N/A"} • ${order.receiverEmail || "N/A"}<br>${order.receiverAddress || order.dropAddressLine} (${order.dropPincode})</td>
               </tr>
+              ${order.status === "DELIVERED" && order.deliveredToName ? `
+              <tr>
+                <td style="padding: 8px 0; color: #71717a;"><strong>Delivery Confirmation</strong></td>
+                <td style="padding: 8px 0;">Confirmed with ${order.deliveredToName}</td>
+              </tr>
+              ` : ""}
               <tr>
                 <td style="padding: 8px 0; color: #71717a;"><strong>Actual / Billable Weight</strong></td>
                 <td style="padding: 8px 0;">${order.actualWeight} Kg / ${Number(order.billableWeight).toFixed(2)} Kg</td>
@@ -148,27 +154,32 @@ export default function MyOrdersTab({
           <View style={styles.detailSections}>
             <View style={{ gap: 6 }}>
               <Text style={[styles.subHeading, { color: theme.textPrimary }]}>
-                Logistics Addresses
+                Sender & Receiver Parties
               </Text>
               <Text style={[styles.detailText, { color: theme.textSecondary }]}>
-                <Text style={{ fontWeight: "700" }}>Pickup Pincode: </Text>
-                Pincode: {order.pickupPincode}
+                <Text style={{ fontWeight: "700" }}>Sender: </Text>
+                {order.senderName || `${order.customer?.firstName || ""} ${order.customer?.lastName || ""}`.trim()} ({order.senderPhone || order.customer?.phone || "N/A"} • {order.senderEmail || order.customer?.email || "N/A"})
               </Text>
               <Text style={[styles.detailText, { color: theme.textSecondary }]}>
-                <Text style={{ fontWeight: "700" }}>Pickup Street: </Text>
-                {order.pickupAddressLine}
+                <Text style={{ fontWeight: "700" }}>Pickup: </Text>
+                {order.senderAddress || order.pickupAddressLine} ({order.pickupPincode})
               </Text>
               <Text style={[styles.detailText, { color: theme.textMuted, marginVertical: 2 }]}>
                 ➔
               </Text>
               <Text style={[styles.detailText, { color: theme.textSecondary }]}>
-                <Text style={{ fontWeight: "700" }}>Destination Pincode: </Text>
-                Pincode: {order.dropPincode}
+                <Text style={{ fontWeight: "700" }}>Receiver: </Text>
+                {order.receiverName || "Recipient"} ({order.receiverPhone || "N/A"} • {order.receiverEmail || "N/A"})
               </Text>
               <Text style={[styles.detailText, { color: theme.textSecondary }]}>
-                <Text style={{ fontWeight: "700" }}>Destination Street: </Text>
-                {order.dropAddressLine}
+                <Text style={{ fontWeight: "700" }}>Destination: </Text>
+                {order.receiverAddress || order.dropAddressLine} ({order.dropPincode})
               </Text>
+              {order.status === "DELIVERED" && !!order.deliveredToName && (
+                <Text style={[styles.detailText, { color: theme.status.DELIVERED.dot, fontWeight: "700", marginTop: 2 }]}>
+                  Confirmed Delivered To: {order.deliveredToName}
+                </Text>
+              )}
             </View>
 
             <View style={[styles.divider, { backgroundColor: theme.border }]} />

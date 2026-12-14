@@ -31,6 +31,8 @@ import { fetchMapAddressSuggestions } from "../utils/addressAndVision";
 import LiveCameraDimensionScanner from "../components/LiveCameraDimensionScanner";
 import AssignAgentModal from "../components/AssignAgentModal";
 import { OBJECT_TYPE_OPTIONS } from "../utils/objectTypes";
+import AiEtaCard from "../components/AiEtaCard";
+import DeliveryChatPanel from "../components/DeliveryChatPanel";
 
 export default function OrdersModule({
   searchQuery,
@@ -78,7 +80,13 @@ export default function OrdersModule({
   // Forms state
   const [newOrder, setNewOrder] = useState({
     customerId: "",
+    senderName: "",
+    senderPhone: "",
+    senderEmail: "",
     pickupAddress: "",
+    receiverName: "",
+    receiverPhone: "",
+    receiverEmail: "",
     dropAddress: "",
     lengthCm: "",
     widthCm: "",
@@ -153,19 +161,33 @@ export default function OrdersModule({
     try {
       if (
         !newOrder.customerId ||
+        !newOrder.senderName.trim() ||
+        !newOrder.senderPhone.trim() ||
+        !newOrder.senderEmail.trim() ||
         !newOrder.pickupAddress ||
+        !newOrder.receiverName.trim() ||
+        !newOrder.receiverPhone.trim() ||
+        !newOrder.receiverEmail.trim() ||
         !newOrder.dropAddress ||
         !newOrder.lengthCm ||
         !newOrder.widthCm ||
         !newOrder.heightCm ||
         !newOrder.actualWeight
       ) {
-        setErrorMessage("Please fill all required fields.");
+        setErrorMessage("Please fill all required customer, sender, receiver, and parcel fields.");
         return;
       }
 
       const payload = {
         customerId: Number(newOrder.customerId),
+        senderName: newOrder.senderName.trim(),
+        senderPhone: newOrder.senderPhone.trim(),
+        senderEmail: newOrder.senderEmail.trim(),
+        senderAddress: newOrder.pickupAddress.trim(),
+        receiverName: newOrder.receiverName.trim(),
+        receiverPhone: newOrder.receiverPhone.trim(),
+        receiverEmail: newOrder.receiverEmail.trim(),
+        receiverAddress: newOrder.dropAddress.trim(),
         pickupAddress: newOrder.pickupAddress,
         dropAddress: newOrder.dropAddress,
         pickupLat: pickupCoords?.lat,
@@ -197,7 +219,13 @@ export default function OrdersModule({
         setVisionResult(null);
         setNewOrder({
           customerId: "",
+          senderName: "",
+          senderPhone: "",
+          senderEmail: "",
           pickupAddress: "",
+          receiverName: "",
+          receiverPhone: "",
+          receiverEmail: "",
           dropAddress: "",
           lengthCm: "",
           widthCm: "",
@@ -542,8 +570,11 @@ export default function OrdersModule({
                         </button>
                         <button
                           className="btn btn-secondary btn-icon"
-                          title="Reassign Driver"
+                          title={order.status === "DELIVERED" ? "Delivered orders cannot be reassigned" : "Reassign Driver"}
+                          disabled={order.status === "DELIVERED"}
+                          style={{ opacity: order.status === "DELIVERED" ? 0.45 : 1, cursor: order.status === "DELIVERED" ? "not-allowed" : "pointer" }}
                           onClick={() => {
+                            if (order.status === "DELIVERED") return;
                             setSelectedOrder(order);
                             setAssignAgentOpen(true);
                           }}
@@ -571,9 +602,14 @@ export default function OrdersModule({
                       </div>
                     </td>
                     <td>
-                      {order.customer
-                        ? `${order.customer.firstName} ${order.customer.lastName}`
-                        : "System User"}
+                      <div style={{ fontWeight: "600" }}>
+                        {order.senderName || (order.customer ? `${order.customer.firstName} ${order.customer.lastName}` : "System User")}
+                      </div>
+                      {order.receiverName && (
+                        <div style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>
+                          → {order.receiverName}
+                        </div>
+                      )}
                     </td>
                     <td style={{ maxWidth: "180px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                       {order.pickupAddressLine}
@@ -679,49 +715,53 @@ export default function OrdersModule({
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "20px", marginBottom: "24px" }}>
                 <div style={{ border: "1px solid var(--border)", padding: "16px", borderRadius: "var(--radius-md)", backgroundColor: "var(--bg-app)" }}>
                   <h4 style={{ fontSize: "0.85rem", fontWeight: "700", marginBottom: "10px", display: "flex", alignItems: "center", gap: "6px" }}>
-                    <Users size={16} className="text-primary" /> Customer Info
+                    <Users size={16} className="text-primary" /> Sender & Booking Customer
                   </h4>
-                  <p style={{ fontSize: "0.8rem", fontWeight: "600", color: "var(--text-primary)" }}>
-                    {selectedOrder.customer?.firstName} {selectedOrder.customer?.lastName}
+                  <p style={{ fontSize: "0.8rem", fontWeight: "700", color: "var(--text-primary)" }}>
+                    Sender: {selectedOrder.senderName || `${selectedOrder.customer?.firstName || ""} ${selectedOrder.customer?.lastName || ""}`.trim()}
                   </p>
                   <p style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "4px" }}>
-                    Email: {selectedOrder.customer?.email}
+                    Contact: {selectedOrder.senderPhone || selectedOrder.customer?.phone} • {selectedOrder.senderEmail || selectedOrder.customer?.email}
                   </p>
-                  <p style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-                    Phone: {selectedOrder.customer?.phone}
+                  <p style={{ fontSize: "0.72rem", color: "var(--text-muted)", marginTop: "6px" }}>
+                    Booked By Account: {selectedOrder.customer?.firstName} {selectedOrder.customer?.lastName} ({selectedOrder.customer?.email})
                   </p>
                 </div>
 
                 <div style={{ border: "1px solid var(--border)", padding: "16px", borderRadius: "var(--radius-md)", backgroundColor: "var(--bg-app)" }}>
                   <h4 style={{ fontSize: "0.85rem", fontWeight: "700", marginBottom: "10px", display: "flex", alignItems: "center", gap: "6px" }}>
-                    <Truck size={16} className="text-primary" /> Assigned Logistics Agent
+                    <Truck size={16} className="text-primary" /> Receiver & Delivery Partner
                   </h4>
-                  {selectedOrder.assignedAgent ? (
-                    <>
-                      <p style={{ fontSize: "0.8rem", fontWeight: "600", color: "var(--text-primary)" }}>
-                        {selectedOrder.assignedAgent.firstName} {selectedOrder.assignedAgent.lastName}
+                  <p style={{ fontSize: "0.8rem", fontWeight: "700", color: "var(--text-primary)" }}>
+                    Receiver: {selectedOrder.receiverName || "Recipient"}
+                  </p>
+                  <p style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "4px" }}>
+                    Contact: {selectedOrder.receiverPhone || "N/A"} • {selectedOrder.receiverEmail || "N/A"}
+                  </p>
+                  <div style={{ marginTop: "8px", paddingTop: "8px", borderTop: "1px dashed var(--border)" }}>
+                    {selectedOrder.assignedAgent ? (
+                      <p style={{ fontSize: "0.74rem", color: "var(--text-secondary)" }}>
+                        Agent: <strong>{selectedOrder.assignedAgent.firstName} {selectedOrder.assignedAgent.lastName}</strong> ({selectedOrder.assignedAgent.phone})
                       </p>
-                      <p style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "4px" }}>
-                        Phone: {selectedOrder.assignedAgent.phone}
+                    ) : (
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                        <span style={{ fontSize: "0.75rem", color: "var(--status-failed-text)", fontWeight: "600" }}>No driver assigned</span>
+                        <button
+                          className="btn btn-primary"
+                          style={{ padding: "4px 8px", fontSize: "0.72rem" }}
+                          onClick={() => setAssignAgentOpen(true)}
+                        >
+                          Assign Driver
+                        </button>
+                      </div>
+                    )}
+                    {selectedOrder.status === "DELIVERED" && selectedOrder.deliveredToName && (
+                      <p style={{ fontSize: "0.72rem", color: "var(--status-delivered)", fontWeight: "700", marginTop: "4px" }}>
+                        Confirmed Delivered To: {selectedOrder.deliveredToName}
+                        {selectedOrder.deliveryConfirmedAt ? ` (${new Date(selectedOrder.deliveryConfirmedAt).toLocaleString()})` : ""}
                       </p>
-                      <p style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-                        ID: #{selectedOrder.assignedAgent.id}
-                      </p>
-                    </>
-                  ) : (
-                    <div style={{ textAlign: "center", padding: "10px 0" }}>
-                      <p style={{ fontSize: "0.8rem", color: "var(--status-failed-text)", fontWeight: "600" }}>No driver assigned</p>
-                      <button
-                        className="btn btn-primary"
-                        style={{ marginTop: "8px", padding: "4px 8px", fontSize: "0.75rem" }}
-                        onClick={() => {
-                          setAssignAgentOpen(true);
-                        }}
-                      >
-                        Assign Driver Now
-                      </button>
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -812,6 +852,14 @@ export default function OrdersModule({
                   </div>
                 </div>
               </div>
+
+              <AiEtaCard orderId={selectedOrder.id} status={selectedOrder.status} title="AI Multi-Factor Delivery ETA" />
+
+              <DeliveryChatPanel
+                orderId={selectedOrder.id}
+                orderStatus={selectedOrder.status}
+                title="Delivery Chat History (Admin Reference)"
+              />
 
               {/* Vertical timeline (Immutable logs) */}
               <div>
@@ -1007,11 +1055,21 @@ export default function OrdersModule({
                 {errorMessage && <div className="auth-error">{errorMessage}</div>}
 
                 <div className="form-group">
-                  <label className="form-label">Select Client / Customer *</label>
+                  <label className="form-label">Select Booking Customer Account *</label>
                   <select
                     className="form-input"
                     value={newOrder.customerId}
-                    onChange={(e) => setNewOrder({ ...newOrder, customerId: e.target.value })}
+                    onChange={(e) => {
+                      const cid = e.target.value;
+                      const matched = customers.find((c) => String(c.id) === String(cid));
+                      setNewOrder((prev) => ({
+                        ...prev,
+                        customerId: cid,
+                        senderName: matched ? `${matched.firstName} ${matched.lastName}`.trim() : prev.senderName,
+                        senderPhone: matched?.phone || prev.senderPhone,
+                        senderEmail: matched?.email || prev.senderEmail,
+                      }));
+                    }}
                     required
                   >
                     <option value="">-- Choose Customer --</option>
@@ -1023,68 +1081,150 @@ export default function OrdersModule({
                   </select>
                 </div>
 
-                <div className="form-group" style={{ position: "relative" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
-                    <label className="form-label" style={{ marginBottom: 0 }}>Pickup Address *</label>
-                    <span style={{ fontSize: "0.7rem", fontWeight: "700", color: pickupCoords?.lat ? "var(--status-delivered)" : "var(--text-muted)" }}>
-                      {pickupCoords?.lat ? "✓ Map Coordinates Set" : "Optional: pick map suggestion"}
-                    </span>
+                {/* Sender Details */}
+                <div style={{ padding: "10px", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", backgroundColor: "var(--bg-app)", marginBottom: "12px" }}>
+                  <div style={{ fontSize: "0.74rem", fontWeight: "800", color: "var(--primary)", marginBottom: "8px", textTransform: "uppercase" }}>
+                    Sender (Pickup Party)
                   </div>
-                  <input
-                    type="text"
-                    className="form-input"
-                    placeholder="Type street/landmark and select map suggestion..."
-                    value={newOrder.pickupAddress}
-                    onChange={(e) => handleAdminAddressChange(e.target.value, "pickup")}
-                    onFocus={() => setShowPickupSuggestions(true)}
-                    onBlur={() => setTimeout(() => setShowPickupSuggestions(false), 200)}
-                    required
-                  />
-                  {showPickupSuggestions && pickupSuggestions.length > 0 && (
-                    <div style={{ position: "absolute", top: "100%", left: 0, right: 0, backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", zIndex: 1000, maxHeight: "170px", overflowY: "auto", boxShadow: "0 4px 12px rgba(0,0,0,0.12)" }}>
-                      {pickupSuggestions.map((s, idx) => (
-                        <div
-                          key={idx}
-                          onMouseDown={() => handleSelectAdminSuggestion(s, "pickup")}
-                          style={{ padding: "8px 10px", cursor: "pointer", fontSize: "0.76rem", borderBottom: idx === pickupSuggestions.length - 1 ? "none" : "1px solid var(--border)" }}
-                        >
-                          {s.formatted}
-                        </div>
-                      ))}
+                  <div className="form-group row" style={{ marginBottom: "8px" }}>
+                    <div>
+                      <label className="form-label">Sender Name *</label>
+                      <input
+                        type="text"
+                        className="form-input"
+                        placeholder="Sender full name"
+                        value={newOrder.senderName}
+                        onChange={(e) => setNewOrder({ ...newOrder, senderName: e.target.value })}
+                        required
+                      />
                     </div>
-                  )}
+                    <div>
+                      <label className="form-label">Sender Contact *</label>
+                      <input
+                        type="tel"
+                        className="form-input"
+                        placeholder="10-digit phone"
+                        value={newOrder.senderPhone}
+                        onChange={(e) => setNewOrder({ ...newOrder, senderPhone: e.target.value })}
+                        required
+                      />
+                    </div>
+                  </div>
+                  <div className="form-group" style={{ marginBottom: "8px" }}>
+                    <label className="form-label">Sender Email *</label>
+                    <input
+                      type="email"
+                      className="form-input"
+                      placeholder="sender@gmail.com"
+                      value={newOrder.senderEmail}
+                      onChange={(e) => setNewOrder({ ...newOrder, senderEmail: e.target.value })}
+                      required
+                    />
+                  </div>
+                  <div className="form-group" style={{ position: "relative", marginBottom: 0 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
+                      <label className="form-label" style={{ marginBottom: 0 }}>Sender Complete Pickup Address *</label>
+                      <span style={{ fontSize: "0.7rem", fontWeight: "700", color: pickupCoords?.lat ? "var(--status-delivered)" : "var(--text-muted)" }}>
+                        {pickupCoords?.lat ? "✓ Map Coordinates Set" : "Optional: pick map suggestion"}
+                      </span>
+                    </div>
+                    <input
+                      type="text"
+                      className="form-input"
+                      placeholder="Type street/landmark and select map suggestion..."
+                      value={newOrder.pickupAddress}
+                      onChange={(e) => handleAdminAddressChange(e.target.value, "pickup")}
+                      onFocus={() => setShowPickupSuggestions(true)}
+                      onBlur={() => setTimeout(() => setShowPickupSuggestions(false), 200)}
+                      required
+                    />
+                    {showPickupSuggestions && pickupSuggestions.length > 0 && (
+                      <div style={{ position: "absolute", top: "100%", left: 0, right: 0, backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", zIndex: 1000, maxHeight: "170px", overflowY: "auto", boxShadow: "0 4px 12px rgba(0,0,0,0.12)" }}>
+                        {pickupSuggestions.map((s, idx) => (
+                          <div
+                            key={idx}
+                            onMouseDown={() => handleSelectAdminSuggestion(s, "pickup")}
+                            style={{ padding: "8px 10px", cursor: "pointer", fontSize: "0.76rem", borderBottom: idx === pickupSuggestions.length - 1 ? "none" : "1px solid var(--border)" }}
+                          >
+                            {s.formatted}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
-                <div className="form-group" style={{ position: "relative" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
-                    <label className="form-label" style={{ marginBottom: 0 }}>Detailed Drop Address *</label>
-                    <span style={{ fontSize: "0.7rem", fontWeight: "700", color: dropCoords?.lat ? "var(--status-delivered)" : "var(--status-pending)" }}>
-                      {dropCoords?.lat ? "✓ Verified on Map" : "Pick from map suggestions"}
-                    </span>
+                {/* Receiver Details */}
+                <div style={{ padding: "10px", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", backgroundColor: "var(--bg-app)", marginBottom: "12px" }}>
+                  <div style={{ fontSize: "0.74rem", fontWeight: "800", color: "var(--primary)", marginBottom: "8px", textTransform: "uppercase" }}>
+                    Receiver (Delivery Party)
                   </div>
-                  <input
-                    type="text"
-                    className="form-input"
-                    placeholder="Type street/landmark and select map suggestion..."
-                    value={newOrder.dropAddress}
-                    onChange={(e) => handleAdminAddressChange(e.target.value, "drop")}
-                    onFocus={() => setShowDropSuggestions(true)}
-                    onBlur={() => setTimeout(() => setShowDropSuggestions(false), 200)}
-                    required
-                  />
-                  {showDropSuggestions && dropSuggestions.length > 0 && (
-                    <div style={{ position: "absolute", top: "100%", left: 0, right: 0, backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", zIndex: 1000, maxHeight: "170px", overflowY: "auto", boxShadow: "0 4px 12px rgba(0,0,0,0.12)" }}>
-                      {dropSuggestions.map((s, idx) => (
-                        <div
-                          key={idx}
-                          onMouseDown={() => handleSelectAdminSuggestion(s, "drop")}
-                          style={{ padding: "8px 10px", cursor: "pointer", fontSize: "0.76rem", borderBottom: idx === dropSuggestions.length - 1 ? "none" : "1px solid var(--border)" }}
-                        >
-                          {s.formatted}
-                        </div>
-                      ))}
+                  <div className="form-group row" style={{ marginBottom: "8px" }}>
+                    <div>
+                      <label className="form-label">Receiver Name *</label>
+                      <input
+                        type="text"
+                        className="form-input"
+                        placeholder="Receiver full name"
+                        value={newOrder.receiverName}
+                        onChange={(e) => setNewOrder({ ...newOrder, receiverName: e.target.value })}
+                        required
+                      />
                     </div>
-                  )}
+                    <div>
+                      <label className="form-label">Receiver Contact *</label>
+                      <input
+                        type="tel"
+                        className="form-input"
+                        placeholder="10-digit phone"
+                        value={newOrder.receiverPhone}
+                        onChange={(e) => setNewOrder({ ...newOrder, receiverPhone: e.target.value })}
+                        required
+                      />
+                    </div>
+                  </div>
+                  <div className="form-group" style={{ marginBottom: "8px" }}>
+                    <label className="form-label">Receiver Email *</label>
+                    <input
+                      type="email"
+                      className="form-input"
+                      placeholder="receiver@gmail.com"
+                      value={newOrder.receiverEmail}
+                      onChange={(e) => setNewOrder({ ...newOrder, receiverEmail: e.target.value })}
+                      required
+                    />
+                  </div>
+                  <div className="form-group" style={{ position: "relative", marginBottom: 0 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
+                      <label className="form-label" style={{ marginBottom: 0 }}>Receiver Complete Delivery Address *</label>
+                      <span style={{ fontSize: "0.7rem", fontWeight: "700", color: dropCoords?.lat ? "var(--status-delivered)" : "var(--status-pending)" }}>
+                        {dropCoords?.lat ? "✓ Verified on Map" : "Pick from map suggestions"}
+                      </span>
+                    </div>
+                    <input
+                      type="text"
+                      className="form-input"
+                      placeholder="Type street/landmark and select map suggestion..."
+                      value={newOrder.dropAddress}
+                      onChange={(e) => handleAdminAddressChange(e.target.value, "drop")}
+                      onFocus={() => setShowDropSuggestions(true)}
+                      onBlur={() => setTimeout(() => setShowDropSuggestions(false), 200)}
+                      required
+                    />
+                    {showDropSuggestions && dropSuggestions.length > 0 && (
+                      <div style={{ position: "absolute", top: "100%", left: 0, right: 0, backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", zIndex: 1000, maxHeight: "170px", overflowY: "auto", boxShadow: "0 4px 12px rgba(0,0,0,0.12)" }}>
+                        {dropSuggestions.map((s, idx) => (
+                          <div
+                            key={idx}
+                            onMouseDown={() => handleSelectAdminSuggestion(s, "drop")}
+                            style={{ padding: "8px 10px", cursor: "pointer", fontSize: "0.76rem", borderBottom: idx === dropSuggestions.length - 1 ? "none" : "1px solid var(--border)" }}
+                          >
+                            {s.formatted}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {/* Optional Real-Time Live Camera Dimension Detection */}
@@ -1255,6 +1395,12 @@ export default function OrdersModule({
                         Category ₹{adminQuote.categoryBasePrice ?? adminQuote.aiPricing.categoryBasePrice} + Predicted ₹{adminQuote.predictedCost ?? adminQuote.aiPricing.predictedCost} + Distance ₹{adminQuote.distanceCharge ?? adminQuote.aiPricing.distanceCharge}
                       </div>
                       <div style={{ color: "var(--text-muted)", fontStyle: "italic" }}>{adminQuote.aiPricing.reasoningSummary}</div>
+                    </div>
+                  )}
+
+                  {adminQuote?.etaPrediction && (
+                    <div style={{ marginBottom: "10px" }}>
+                      <AiEtaCard eta={adminQuote.etaPrediction} compact title="Estimated Delivery ETA" />
                     </div>
                   )}
 

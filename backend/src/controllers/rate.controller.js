@@ -9,6 +9,7 @@ import {
     DISTANCE_FARE_RULE
 } from "../services/aiPricing.service.js";
 import { resolveLocationInput } from "../services/order.service.js";
+import { predictDeliveryEta } from "../services/etaPrediction.service.js";
 
 export const getAiPolicy = async (req, res) => {
     try {
@@ -97,31 +98,58 @@ export const simulateAiPricing = async (req, res) => {
             policy
         });
 
-        const aiResult = await evaluateShipmentPriceWithAI({
-            pickupAddress: pickupAddress.trim(),
-            dropAddress: dropAddress.trim(),
-            pickupLat: pickupLoc.lat,
-            pickupLng: pickupLoc.lng,
-            dropLat: dropLoc.lat,
-            dropLng: dropLoc.lng,
-            lengthCm: Number(lengthCm),
-            widthCm: Number(widthCm),
-            heightCm: Number(heightCm),
-            actualWeight: Number(actualWeight),
-            volumetricWeight,
-            billableWeight,
-            orderType,
-            objectType: resolvedObjectType,
-            paymentType,
-            baseDeliveryCharge,
-            codCharge,
-            skipCache: true
-        });
+        const [aiResult, etaPrediction] = await Promise.all([
+            evaluateShipmentPriceWithAI({
+                pickupAddress: pickupAddress.trim(),
+                dropAddress: dropAddress.trim(),
+                pickupLat: pickupLoc.lat,
+                pickupLng: pickupLoc.lng,
+                dropLat: dropLoc.lat,
+                dropLng: dropLoc.lng,
+                lengthCm: Number(lengthCm),
+                widthCm: Number(widthCm),
+                heightCm: Number(heightCm),
+                actualWeight: Number(actualWeight),
+                volumetricWeight,
+                billableWeight,
+                orderType,
+                objectType: resolvedObjectType,
+                paymentType,
+                baseDeliveryCharge,
+                codCharge,
+                skipCache: true
+            }),
+            predictDeliveryEta({
+                pickupAddress: pickupAddress.trim(),
+                dropAddress: dropAddress.trim(),
+                pickupPincode: pickupLoc.pincode,
+                dropPincode: dropLoc.pincode,
+                pickupLat: pickupLoc.lat,
+                pickupLng: pickupLoc.lng,
+                dropLat: dropLoc.lat,
+                dropLng: dropLoc.lng,
+                status: "PENDING",
+                lengthCm: Number(lengthCm),
+                widthCm: Number(widthCm),
+                heightCm: Number(heightCm),
+                actualWeight: Number(actualWeight),
+                volumetricWeight,
+                billableWeight,
+                orderType,
+                objectType: resolvedObjectType,
+                paymentType,
+                skipCache: true
+            }).catch((err) => {
+                console.error("Simulate ETA prediction failed:", err.message);
+                return null;
+            })
+        ]);
 
         res.json({
             success: true,
             data: {
                 ...aiResult,
+                etaPrediction,
                 ratePerKg,
                 pickupAddress: pickupAddress.trim(),
                 dropAddress: dropAddress.trim(),

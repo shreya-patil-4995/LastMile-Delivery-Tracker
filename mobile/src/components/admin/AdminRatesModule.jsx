@@ -14,6 +14,7 @@ import { api } from "../../utils/api";
 import { SelectField, SelectPickerModal } from "../SelectPickerModal";
 import { OBJECT_TYPE_OPTIONS } from "../../utils/objectTypes";
 import LiveCameraDimensionModal from "../LiveCameraDimensionModal";
+import AiEtaCard from "../AiEtaCard";
 
 export default function AdminRatesModule({
   theme,
@@ -592,6 +593,14 @@ export default function AdminRatesModule({
                 <Text style={{ fontSize: 11, color: theme.textSecondary, fontStyle: "italic" }}>
                   {simResult.reasoningSummary}
                 </Text>
+                {simResult.etaPrediction && (
+                  <AiEtaCard
+                    theme={theme}
+                    eta={simResult.etaPrediction}
+                    compact
+                    title="Simulated AI Delivery ETA"
+                  />
+                )}
               </View>
             )}
 
